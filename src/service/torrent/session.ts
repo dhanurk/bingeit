@@ -101,9 +101,10 @@ export interface Session {
   /**
    * Starts downloading a file before the player asks, so playback starts
    * sooner: from `atByte` within it (a seek target) or its beginning. Its last
-   * piece comes first too: MKV keeps the index seeking needs at the end.
+   * piece comes first too: MKV keeps the index seeking needs at the end. With `resume`, the player has not
+   * read the file yet and starts at `atByte`: its first piece (the header) comes first as well.
    */
-  prefetch(file: TorrentFileEntry, atByte?: number): void;
+  prefetch(file: TorrentFileEntry, atByte?: number, resume?: boolean): void;
   /** Bytes from the start of the file that are downloaded and verified, in one run. */
   buffered(file: TorrentFileEntry): number;
   /** The file's downloaded parts, as [start, end) byte ranges within the file. */
@@ -359,8 +360,17 @@ export function openSession(options: SessionOptions): Session {
       if (theirs !== infoHash) return drop(peer);
       peer.handshaken = true;
       clearTimeout(peer.handshakeTimer);
-      // One attempt fewer in flight: room for the next, when attempts have a budget of their own.
-      if (options.maxConnecting !== undefined) connectMore();
+      if (options.maxConnecting !== undefined) {
+        // Attempts run past the room left, to get by dead addresses quickly; one that answers once the room is
+        // full is let go, its address kept for when a place frees, so the limit holds.
+        let held = 0;
+        for (const p of peers.values()) if (p.handshaken) held++;
+        if (held > maxPeers) {
+          candidates.push(address);
+          return drop(peer);
+        }
+        connectMore(); // one attempt fewer in flight: room for the next
+      }
       if (store !== undefined) return greet(peer, false);
       if (info === undefined) wire.ut_metadata.fetch();
     });
@@ -486,11 +496,12 @@ export function openSession(options: SessionOptions): Session {
       if (closed) throw new Error('session closed');
       return Readable.from(read(file, range.start ?? 0, range.end ?? file.length - 1));
     },
-    prefetch(file, atByte = 0) {
+    prefetch(file, atByte = 0, resume = false) {
       const at = Math.min(Math.max(0, atByte), file.length - 1);
-      // The player reads the file's header (its first piece) and, for MKV, its index (the last) before it jumps
-      // to a resume point: starting mid-file, both are fetched first.
-      first = at > 0 ? [firstPiece(file), lastPieceOf(file)] : [lastPieceOf(file)];
+      // A resume: the player reads the file's header (its first piece) and, for MKV, its index (the last) before
+      // it jumps to the resume point, so both come first. A seek in a film already playing needs neither header
+      // nor a second urgent slot spent on it: the index, then the seek target.
+      first = resume && at > 0 ? [firstPiece(file), lastPieceOf(file)] : [lastPieceOf(file)];
       focusOn(Math.floor((file.offset + at) / (info as TorrentInfo).pieceLength), lastPieceOf(file));
     },
     buffered(file) {

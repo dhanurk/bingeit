@@ -350,6 +350,35 @@ describe('App', () => {
     expect(p.seek).not.toHaveBeenCalled();
   });
 
+  it('going back while the engine restarts mid-film: a restart that then fails shows no problem', async () => {
+    let fail: (error: Error) => void = () => {};
+    const connect = vi.fn().mockResolvedValueOnce(health).mockReturnValueOnce(new Promise((_, reject) => (fail = reject)));
+    const players: Array<VideoPlayer & { emit(ev: unknown): void }> = [];
+    const make = () => {
+      const p = player();
+      let listener: (ev: unknown) => void = () => {};
+      p.onEvent = (l) => void (listener = l as never);
+      players.push(Object.assign(p, { emit: (ev: unknown) => listener(ev) }));
+      return p;
+    };
+    const e = engine();
+    render(() => <App connect={connect} engine={e} catalog={catalog()} createPlayer={make} fetchText={fetchText} history={memory()} library={lib()} />);
+    await start();
+    press(OK);
+    await tick();
+    press(OK);
+    await tick();
+    players[0]!.emit({ type: 'time', ms: 1000 });
+    players[0]!.emit({ type: 'error', message: 'PLAYER_ERROR_CONNECTION_FAILED' }); // the restart begins
+    await tick();
+    press(BACK);
+    await tick();
+    fail(new Error('The BingeIt engine did not start'));
+    await tick();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(e.play).toHaveBeenCalledTimes(1);
+  });
+
   it('restarts the engine and resumes when the stream breaks mid-film', async () => {
     const history = memory();
     const e = engine();
@@ -470,6 +499,68 @@ describe('App', () => {
     expect(screen.getByRole('alert').textContent).toBe('The BingeIt engine did not answer after 3 tries. Check that the TV is online, then try again.');
   });
 
+  it('going back while a start retries ends it: no more tries, no failsafe, no problem over the title page', async () => {
+    const c = catalog();
+    c.streams = vi.fn(() =>
+      Promise.resolve([
+        { infoHash: 'a', quality: '1080p' as const, height: 1080, seeds: 9, release: 'A', sizeBytes: 1e9 },
+        { infoHash: 'b', quality: '720p' as const, height: 720, seeds: 9, release: 'B', sizeBytes: 5e8 },
+      ]),
+    );
+    const down = () => Promise.reject(new TypeError('Failed to fetch'));
+    const e = engine({ race: vi.fn(down), play: vi.fn(down) });
+    render(() => <App connect={() => Promise.resolve(health)} engine={e} catalog={c} createPlayer={player} fetchText={fetchText} history={memory()} library={lib()} />);
+    await start();
+    press(OK);
+    await tick();
+    press(OK);
+    await tick();
+    expect(e.race).toHaveBeenCalledTimes(1);
+    press(BACK); // during the wait before the second try
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(e.race).toHaveBeenCalledTimes(1);
+    expect(e.play).not.toHaveBeenCalled();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('a start that reaches the engine after the viewer went back is stopped, unless another start has begun', async () => {
+    const c = catalog();
+    c.streams = vi.fn(() =>
+      Promise.resolve([
+        { infoHash: 'a', quality: '1080p' as const, height: 1080, seeds: 9, release: 'A', sizeBytes: 1e9 },
+        { infoHash: 'b', quality: '720p' as const, height: 720, seeds: 9, release: 'B', sizeBytes: 5e8 },
+      ]),
+    );
+    const answers: Array<{ resolve: () => void; reject: (e: Error) => void }> = [];
+    const race = vi.fn(() => new Promise<void>((resolve, reject) => answers.push({ resolve, reject })));
+    const e = engine({ race });
+    render(() => <App connect={() => Promise.resolve(health)} engine={e} catalog={c} createPlayer={player} fetchText={fetchText} history={memory()} library={lib()} />);
+    await start();
+    press(OK);
+    await tick();
+    press(OK); // start 1: its request hangs
+    await tick();
+    press(BACK);
+    await tick();
+    expect(e.stop).toHaveBeenCalledTimes(1);
+    answers[0]!.resolve(); // it reaches the engine now: nothing has started since, so it is stopped
+    await tick();
+    expect(e.stop).toHaveBeenCalledTimes(2);
+    for (let i = 2; i <= 4; i++) {
+      press(OK); // starts 2, 3 and 4, each left by going back but the last
+      await tick();
+      if (i < 4) press(BACK);
+      await tick();
+    }
+    expect(answers).toHaveLength(4);
+    const stops = vi.mocked(e.stop).mock.calls.length;
+    answers[1]!.resolve(); // start 2 arrives late, but start 4 has begun since: left alone
+    answers[2]!.reject(new Error('not a magnet link')); // start 3 is refused late: no problem over start 4
+    await tick();
+    expect(e.stop).toHaveBeenCalledTimes(stops);
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
   it('never plays an earlier film the engine still reports while this one starts', async () => {
     const A = 'a'.repeat(40);
     const B = 'b'.repeat(40);
@@ -551,7 +642,7 @@ describe('App', () => {
       ['1080p · 954 MB · 9 seeds', false, undefined],
     ]);
     // Once the race is asked for, the engine hears where the film resumes: 10 min of 100, a tenth in.
-    expect(e.seekHint).toHaveBeenCalledWith(0.1);
+    expect(e.seekHint).toHaveBeenCalledWith(0.1, true); // a resume, not a seek
     press(BACK);
     await tick();
     expect(history.lastSource('tt1')).toEqual({ magnet: 'magnet:?xt=urn:btih:b&dn=B', release: 'B', height: 720, label: '720p', fileIndex: 2 }); // its own label, without the words it raced under

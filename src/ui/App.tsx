@@ -287,13 +287,37 @@ export function App(props: AppProps) {
     show({ kind: 'starting', request });
     // Up to 3 tries, reconnecting between them; a race that never starts falls back to its best version alone.
     const best = request.candidates?.[0];
+    const start = beginStart();
     startFilm({
       start: () => (request.candidates ? props.engine.race(request.candidates) : props.engine.play(request.magnet, request.fileIndex)),
       ...(best ? { fallback: () => props.engine.play(best.magnet, best.fileIndex) } : {}),
-      ...startDeps(),
-    })
-      .then(() => hintStart(request))
-      .catch((error: Error) => replaceTop({ kind: 'problem', message: error.message }));
+      ...startDeps(start),
+    }).then(
+      () => start.started(request),
+      (error: Error) => start.failed(error),
+    );
+  }
+
+  /**
+   * Each start is numbered; going back (stopPlaying) or starting another ends it. An ended start tries nothing
+   * more, hints nothing and shows no problem over whatever screen is up by then; and should its request have
+   * reached the engine after the viewer went back, that download is stopped.
+   */
+  let startCount = 0;
+  let stoppedAt = -1;
+  function beginStart() {
+    const mine = ++startCount;
+    const cancelled = () => mine !== startCount;
+    return {
+      cancelled,
+      started(request: PlayRequest) {
+        if (!cancelled()) return hintStart(request);
+        if (stoppedAt === startCount) void props.engine.stop(); // nothing has started since the viewer went back
+      },
+      failed(error: Error) {
+        if (!cancelled()) replaceTop({ kind: 'problem', message: error.message });
+      },
+    };
   }
 
   /**
@@ -303,7 +327,7 @@ export function App(props: AppProps) {
   function hintStart(request: PlayRequest): void {
     const at = startAt(request);
     const duration = props.history.durationOf(request.playKey);
-    if (at > 0 && duration > 0) props.engine.seekHint(Math.min(1, at / duration));
+    if (at > 0 && duration > 0) props.engine.seekHint(Math.min(1, at / duration), true);
   }
 
   /**
@@ -318,19 +342,27 @@ export function App(props: AppProps) {
   }
 
   /** What every start shares: reconnecting to the engine, waiting between tries, and the engine's log. */
-  function startDeps(): Pick<StartPlan, 'reconnect' | 'sleep' | 'log'> {
-    return { reconnect: () => props.connect(), sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)), log: (message) => props.engine.log(message) };
+  function startDeps(start: { cancelled: () => boolean }): Pick<StartPlan, 'reconnect' | 'sleep' | 'log' | 'cancelled'> {
+    return {
+      reconnect: () => props.connect(),
+      sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+      log: (message) => props.engine.log(message),
+      cancelled: start.cancelled,
+    };
   }
 
   /** The TV stopped the engine mid-film: start it again and resume where it broke. */
   function recover(request: PlayRequest): void {
     document.body.classList.remove('playing');
     replaceTop({ kind: 'starting', request });
+    const start = beginStart();
     props
       .connect()
-      .then(() => startFilm({ start: () => props.engine.play(request.magnet, request.fileIndex), ...startDeps() }))
-      .then(() => hintStart(request))
-      .catch((error: Error) => replaceTop({ kind: 'problem', message: error.message }));
+      .then(() => startFilm({ start: () => props.engine.play(request.magnet, request.fileIndex), ...startDeps(start) }))
+      .then(
+        () => start.started(request),
+        (error: Error) => start.failed(error),
+      );
   }
 
   /** What actually plays: after a race, the winning torrent, whose release picks the subtitles and is remembered. */
@@ -393,6 +425,7 @@ export function App(props: AppProps) {
   }
 
   function stopPlaying(): void {
+    stoppedAt = ++startCount; // ends any start still trying (beginStart)
     document.body.classList.remove('playing');
     pop();
     void props.engine.stop(); // harmless for a free copy: nothing is downloading

@@ -17,12 +17,18 @@ PROFILE="${PROFILE:-bingeit}"
 
 node scripts/build.mjs --app "$APP" $DEV
 # The debug bridge can drop the TV (or its server can stop): connect until the TV is listed as ready
-# ("device", not "offline": some TVs take 15 s or more to finish the handshake after a reconnect).
-for i in $(seq 1 20); do
-  "$SDB" devices | grep -E "^$TV[: ]" | grep -q "[[:space:]]device[[:space:]]" && break
-  "$SDB" disconnect "$TV" >/dev/null 2>&1 || true
-  "$SDB" connect "$TV" >/dev/null 2>&1 || true
-  "$SDB" devices | grep -E "^$TV[: ]" | grep -q "[[:space:]]device[[:space:]]" && break
+# ("device"). Listed "offline", it is still finishing the handshake, which takes 15 s or more on some TVs
+# (a 2021 TU7000): wait, as a reconnect would start it over; only after 20 s of that, start over once.
+sdb_state() { "$SDB" devices | awk -v tv="$TV" 'index($1, tv) == 1 { print $2; exit }'; }
+for i in $(seq 1 30); do
+  state="$(sdb_state)"
+  [ "$state" = device ] && break
+  if [ -z "$state" ]; then
+    "$SDB" connect "$TV" >/dev/null 2>&1 || true
+  elif [ $((i % 10)) -eq 0 ]; then
+    "$SDB" disconnect "$TV" >/dev/null 2>&1 || true
+    "$SDB" connect "$TV" >/dev/null 2>&1 || true
+  fi
   sleep 2
 done
 # The TV's name, as the debug bridge lists it.

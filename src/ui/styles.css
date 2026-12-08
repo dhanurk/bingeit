@@ -170,6 +170,12 @@ img.fade.still { transition: none; }
    still move, so a wait never looks frozen. */
 .lite *, .lite *::before, .lite *::after { transition: none !important; }
 .lite *:not(.spinner):not(.cursor), .lite *::before, .lite *::after { animation: none !important; }
+/* Without animations, what an animation held at its end (forwards) is given outright: the poster over a
+   widened tile is gone, and a closing tile is closed (src/ui/styles.test.ts checks every such animation). */
+.lite .wide .over { opacity: 0; }
+.lite .closing .wide { transform: translateX(calc(var(--tile-w) - var(--tile-wide-w))); }
+.lite .closing .wide > .wide-in { transform: translateX(calc(var(--tile-wide-w) - var(--tile-w))); }
+.lite .closing .wide .over { opacity: 1; }
 
 /* Filters */
 .chips { display: flex; gap: 14px; padding: 18px var(--gutter) 0; }

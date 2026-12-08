@@ -83,7 +83,8 @@ note(built.status === 0, `build for Chromium ${profile.chrome} has nothing this 
 if (built.status !== 0) finish();
 
 // 3. Installed and launched; the engine answers (install.sh waits for a fresh start).
-const install = spawnSync('bash', ['scripts/install.sh', app, '--dev'], { stdio: 'inherit' });
+// The TV and model checked here, whatever .env.local says (scripts/app.sh lets the environment's win).
+const install = spawnSync('bash', ['scripts/install.sh', app, '--dev'], { stdio: 'inherit', env: { ...process.env, TV, TV_MODEL: MODEL } });
 note(install.status === 0, 'installed and launched, engine answers', install.status === 0 ? 'development build' : 'see the install output above');
 if (install.status !== 0) finish();
 

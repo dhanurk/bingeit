@@ -134,6 +134,8 @@ describe('engineClient', () => {
     const fetch = vi.fn(() => Promise.reject(new Error('down')));
     engineClient({ fetch }).seekHint(0.25);
     expect(fetch).toHaveBeenCalledWith(`http://127.0.0.1:${SERVICE_PORT}/api/seek`, { method: 'POST', body: '{"fraction":0.25}' });
+    engineClient({ fetch }).seekHint(0.5, true); // a resume
+    expect(fetch).toHaveBeenLastCalledWith(`http://127.0.0.1:${SERVICE_PORT}/api/seek`, { method: 'POST', body: '{"fraction":0.5,"resume":true}' });
     await Promise.resolve();
   });
 

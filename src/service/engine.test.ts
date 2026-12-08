@@ -204,9 +204,9 @@ describe('createEngine', () => {
     const t = await seeded([{ name: 'film.mkv', data: randomData(8 * PIECE, 30) }]);
     peers = [t.address];
     const e = make();
-    e.seekHint(0.25); // before anything plays: forgotten by the next play
+    e.seekHint(0.25, true); // before anything plays: forgotten by the next play
     await e.play({ torrent: t.torrent });
-    e.seekHint(0.5); // not ready yet: remembered, and the download starts there (a resume)
+    e.seekHint(0.5, true); // a resume, not ready yet: remembered, and the download starts there
     await untilReady(e);
     for (let i = 0; i < 100 && playing(e).stats?.playhead !== 4; i++) await new Promise((r) => setTimeout(r, 10));
     expect(playing(e).stats?.playhead).toBe(4);
@@ -214,6 +214,25 @@ describe('createEngine', () => {
     expect(playing(e).stats?.playhead).toBe(6);
     e.seekHint(7); // clamped to the end
     expect(playing(e).stats?.playhead).toBe(7);
+  });
+
+  it('a seek in the player moves the download, but is not where the next file of the title starts', async () => {
+    const t = await seeded([
+      { name: 'e1.mkv', data: randomData(4 * PIECE, 31) },
+      { name: 'e2.mkv', data: randomData(4 * PIECE, 32) },
+    ]);
+    peers = [t.address];
+    const e = make();
+    await e.play({ torrent: t.torrent, fileIndex: 0 });
+    await untilReady(e);
+    e.seekHint(0.5); // a seek within episode 1
+    expect(playing(e).stats?.playhead).toBe(2);
+    await e.play({ torrent: t.torrent, fileIndex: 1 }); // episode 2, from its start
+    expect(playing(e).stats?.playhead).toBe(4);
+    e.seekHint(0.5, true); // a resume of episode 2
+    expect(playing(e).stats?.playhead).toBe(6);
+    await e.play({ torrent: t.torrent, fileIndex: 0 }); // back to episode 1: its start, the resume forgotten
+    expect(playing(e).stats?.playhead).toBe(0);
   });
 
   it('resuming during a race: every version, and so the winner, starts downloading at the resume point', async () => {
@@ -225,7 +244,7 @@ describe('createEngine', () => {
       { source: { magnet: `magnet:?xt=urn:btih:${'f'.repeat(40)}` }, bitrateBps: 1000, height: 720, label: '720p' },
     ]);
     await until(() => (e.status() as { candidates?: Array<{ metadata: boolean }> }).candidates?.[0]?.metadata === true);
-    e.seekHint(0.5); // the version with metadata moves now; the other would start there once it has it
+    e.seekHint(0.5, true); // the version with metadata moves now; the other would start there once it has it
     clock = 10_000;
     await until(() => e.status().phase === 'ready');
     expect(playing(e).stats?.playhead).toBe(4);

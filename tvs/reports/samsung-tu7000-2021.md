@@ -14,4 +14,4 @@
 | ok | screens started | Tizen 6.0, Chromium 76 |
 | ok | built for Chromium 76, which this TV runs | Chromium 76 |
 | ok | no script errors on the TV | none |
-| ok | free memory (the engine's last run) | 19-56 MB free, heap 5 MB |
+| ok | free memory (the engine's last run) | 24-54 MB free, heap 6 MB |

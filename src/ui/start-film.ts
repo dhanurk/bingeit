@@ -14,6 +14,8 @@ export interface StartPlan {
   sleep(ms: number): Promise<void>;
   /** The engine's log (best effort: it may be the thing that is down). */
   log(message: string): void;
+  /** True once the viewer has gone back, or another start has begun: no further try, no fallback. */
+  cancelled?: () => boolean;
 }
 
 export interface StartOptions {
@@ -39,11 +41,16 @@ export function startFailure(error: unknown, attempts: number): string {
   return isUnreachable(error) ? `The BingeIt engine did not answer after ${attempts} tries. Check that the TV is online, then try again.` : text(error);
 }
 
-/** Starts the film, retrying and falling back as above; rejects with a readable message when nothing worked. */
+/**
+ * Starts the film, retrying and falling back as above; rejects with a readable message when nothing worked.
+ * Once `cancelled`, it starts nothing more and resolves: the caller checks `cancelled` before acting on the result.
+ */
 export async function startFilm(plan: StartPlan, { attempts = 3, backoffMs = 1000 }: StartOptions = {}): Promise<void> {
+  const cancelled = () => plan.cancelled?.() === true;
   let last: unknown;
   let tries = 0;
   for (let attempt = 1; attempt <= attempts; attempt++) {
+    if (cancelled()) return;
     tries = attempt;
     try {
       await plan.start();
@@ -57,6 +64,7 @@ export async function startFilm(plan: StartPlan, { attempts = 3, backoffMs = 100
       await plan.reconnect().catch((error: unknown) => plan.log(`start: reconnect failed: ${text(error)}`));
     }
   }
+  if (cancelled()) return;
   if (plan.fallback) {
     plan.log('start: trying the best version on its own');
     try {
@@ -67,5 +75,6 @@ export async function startFilm(plan: StartPlan, { attempts = 3, backoffMs = 100
       plan.log(`start: the failsafe failed too: ${text(error)}`);
     }
   }
+  if (cancelled()) return; // gone back while the last try failed: nobody is waiting for the problem
   throw new Error(startFailure(last, tries));
 }

@@ -494,13 +494,26 @@ describe('openSession', () => {
     stream.destroy();
   });
 
-  it('fetches the end of a file first (the index seeking needs), then from a seek target onward', async () => {
+  it('a seek: fetches the end of a file first (the index seeking needs), then from the seek target onward', async () => {
     const t = await makeTorrent([{ name: 'film.mkv', data: randomData(10 * PIECE, 28) }], PIECE);
     const session = open({ source: { torrent: t.torrent }, maxPendingBytes: PIECE });
     const film = (await session.ready()).files[0]!;
     const seeder = new Seeder(t.info, t.data);
     seeders.push(seeder);
     session.prefetch(film, 6 * PIECE + 100);
+    session.addPeer(await seeder.start());
+    for (let i = 0; i < 200 && session.stats().verifiedPieces < 2; i++) await new Promise((r) => setTimeout(r, 10));
+    expect(seeder.served.slice(0, 2)).toEqual([9, 9]); // the player has read the header already: the index first
+    expect(seeder.served.slice(2, 4)).toEqual([6, 6]); // then the seek target, not the header again
+  });
+
+  it('a resume: fetches the header and the index first, then from the resume point onward', async () => {
+    const t = await makeTorrent([{ name: 'film.mkv', data: randomData(10 * PIECE, 28) }], PIECE);
+    const session = open({ source: { torrent: t.torrent }, maxPendingBytes: PIECE });
+    const film = (await session.ready()).files[0]!;
+    const seeder = new Seeder(t.info, t.data);
+    seeders.push(seeder);
+    session.prefetch(film, 6 * PIECE + 100, true);
     session.addPeer(await seeder.start());
     for (let i = 0; i < 200 && session.stats().verifiedPieces < 4; i++) await new Promise((r) => setTimeout(r, 10));
     expect(seeder.served.slice(0, 2)).toEqual([0, 0]); // starting mid-file: the header the player reads first
@@ -518,7 +531,7 @@ describe('openSession', () => {
     const film = (await session.ready()).files[0]!;
     const seeder = new Seeder(t.info, t.data);
     seeders.push(seeder);
-    session.prefetch(film, 6 * PIECE + 100);
+    session.prefetch(film, 6 * PIECE + 100, true);
     session.addPeer(await seeder.start());
     for (let i = 0; i < 200 && session.stats().verifiedPieces < 2; i++) await new Promise((r) => setTimeout(r, 10));
     expect(seeder.served[0]).toBe(6); // the seek target leads
@@ -555,6 +568,21 @@ describe('openSession', () => {
       first!.server.close();
       older!.server.close();
     }
+  });
+
+  it('with its own budget for attempts, never holds more peers than its limit, however many answer at once', async () => {
+    const t = await makeTorrent([{ name: 'film.mp4', data: randomData(4 * PIECE, 36) }], PIECE);
+    // Four attempts at a time for one place: the low profile's trial versions run 20 for 10.
+    const session = open({ source: { torrent: t.torrent }, maxPeers: 1, maxConnecting: 4 });
+    for (let i = 0; i < 4; i++) session.addPeer(await seed(t));
+    const film = (await session.ready()).files[0]!;
+    let most = 0;
+    for (let i = 0; i < 30; i++) {
+      most = Math.max(most, session.stats().peers);
+      await new Promise((r) => setTimeout(r, 10));
+    }
+    expect(most).toBe(1);
+    expectBytes(await readAll(session.createReadStream(film)), t.data); // the one kept serves the film
   });
 
   it('frees an attempt slot once a peer has answered, so the next address is tried', async () => {

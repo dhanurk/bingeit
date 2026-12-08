@@ -119,6 +119,30 @@ describe('startFilm', () => {
     await expect(startFilm(p)).rejects.toThrow('The BingeIt engine did not answer after 3 tries.');
   });
 
+  it('once cancelled (the viewer went back), tries nothing more and falls back to nothing', async () => {
+    let gone = false;
+    const fallback = vi.fn(() => Promise.resolve());
+    const p = plan(() => Promise.reject(unreachable()), { fallback, cancelled: () => gone, sleep: vi.fn(async () => void (gone = true)) });
+    await expect(startFilm(p)).resolves.toBeUndefined(); // no problem to show: nobody is waiting for it
+    expect(p.start).toHaveBeenCalledTimes(1);
+    expect(fallback).not.toHaveBeenCalled();
+  });
+
+  it('cancelled while the failsafe fails: resolves quietly', async () => {
+    let gone = false;
+    const fallback = vi.fn(() => ((gone = true), Promise.reject(unreachable())));
+    const p = plan(() => Promise.reject(new Error('not a magnet link')), { fallback, cancelled: () => gone });
+    await expect(startFilm(p)).resolves.toBeUndefined();
+  });
+
+  it('cancelled while the last try fails: no fallback either', async () => {
+    let gone = false;
+    const fallback = vi.fn(() => Promise.resolve());
+    const p = plan(() => ((gone = true), Promise.reject(new Error('not a magnet link'))), { fallback, cancelled: () => gone });
+    await expect(startFilm(p)).resolves.toBeUndefined();
+    expect(fallback).not.toHaveBeenCalled();
+  });
+
   it('takes its number of tries and wait from the options', async () => {
     const p = plan(() => Promise.reject(unreachable()));
     await expect(startFilm(p, { attempts: 2, backoffMs: 5 })).rejects.toThrow('after 2 tries');

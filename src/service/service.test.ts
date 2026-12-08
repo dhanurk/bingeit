@@ -74,6 +74,20 @@ describe('createService', () => {
     expect((await request(port, 'GET', '/api/health')).status).toBe(200);
   });
 
+  it('stopped while it waits for the port, gives up: it never takes the port afterwards', async () => {
+    const old = createService(options);
+    const port = await old.start();
+    const late = createService({ ...options, port, listenRetryMs: 20 });
+    const starting = late.start();
+    const settled = starting.catch((error: Error) => error);
+    await new Promise((r) => setTimeout(r, 30));
+    await late.stop(); // the TV stops this instance while the old one still holds the port
+    await old.stop(); // the port is free now
+    expect(String(await settled)).toMatch(/stopped/);
+    await new Promise((r) => setTimeout(r, 60)); // several retry intervals: none may run
+    await expect(request(port, 'GET', '/api/health')).rejects.toThrow(/ECONNREFUSED/);
+  });
+
   it('waits half a second between tries by default', async () => {
     service = createService(options);
     const port = await service.start();

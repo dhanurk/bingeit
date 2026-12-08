@@ -62,6 +62,8 @@ async function respond(req: http.IncomingMessage, res: http.ServerResponse, cont
 /** The background service: an HTTP server the screens talk to. */
 export function createService(options: ServiceOptions): Service {
   let server: http.Server | undefined;
+  /** The next try for a port still held, while waiting for it: stop() cancels it, and the start fails. */
+  let retry: { timer: ReturnType<typeof setTimeout>; reject: (error: Error) => void } | undefined;
   return {
     start() {
       const attempt = (left: number): Promise<number> =>
@@ -70,7 +72,11 @@ export function createService(options: ServiceOptions): Service {
           server = listening;
           listening.once('error', (error: NodeJS.ErrnoException) => {
             if (error.code !== 'EADDRINUSE' || left <= 0) return reject(error);
-            setTimeout(() => attempt(left - 1).then(resolve, reject), options.listenRetryMs ?? 500);
+            const timer = setTimeout(() => {
+              retry = undefined;
+              attempt(left - 1).then(resolve, reject);
+            }, options.listenRetryMs ?? 500);
+            retry = { timer, reject };
           });
           listening.listen(options.port, options.host, () => {
             resolve((listening.address() as { port: number }).port);
@@ -79,6 +85,11 @@ export function createService(options: ServiceOptions): Service {
       return attempt(options.listenRetries ?? 120);
     },
     stop() {
+      if (retry) {
+        clearTimeout(retry.timer);
+        retry.reject(new Error('stopped while waiting for the port'));
+        retry = undefined;
+      }
       const closing = server;
       server = undefined;
       return new Promise((resolve) => {

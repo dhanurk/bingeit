@@ -13,11 +13,14 @@ const args = process.argv.slice(2);
 const address = args.find((a) => !a.startsWith('--') && args[args.indexOf(a) - 1] !== '--name');
 const nameAt = args.indexOf('--name');
 const use = args.includes('--use');
-if (!address) throw new Error('usage: node scripts/add-tv.mjs <tv address> [--name <name>] [--use]');
+const usage = 'usage: node scripts/add-tv.mjs <tv address> [--name <name>] [--use]';
+if (!address) throw new Error(usage);
+if (nameAt >= 0 && (args[nameAt + 1] === undefined || args[nameAt + 1].startsWith('--'))) throw new Error(`--name needs a name. ${usage}`);
 
 const res = await fetch(`http://${address}:8001/api/v2/`, { signal: AbortSignal.timeout(4000) }).catch((error) => {
   throw new Error(`the TV at ${address} does not answer (${error.message}): is it on, and is this a Samsung TV?`);
 });
+if (!res.ok) throw new Error(`the TV at ${address} answered HTTP ${res.status}: is this a Samsung TV?`);
 const { device } = await res.json();
 const year = /^(\d{2})_/.test(device.model) ? 2000 + Number(device.model.slice(0, 2)) : undefined;
 console.log(`${device.name}: ${device.modelName}, ${year ?? 'year unknown'}, ${device.resolution}, ${device.networkType}, ${device.OS}`);

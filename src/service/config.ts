@@ -53,7 +53,8 @@ export const CONFIG = {
   maxAgeMs: 7 * 24 * 3600 * 1000,
   /**
    * 4 threads verify 3-4x faster than one core, but the TV also decodes video
-   * and draws the screens: 3 leave a core for them (docs/tv-runtime.md); 2 on a TV short of memory.
+   * and draws the screens: 3 leave a core for them (docs/tv-runtime.md). None on a TV short of memory
+   * (BINGEIT_MEMORY=low): pieces are hashed on the main thread, with no shared arena.
    */
   hashWorkers: profile.hashWorkers,
   /** RAM limits: unset, the engine's defaults. */

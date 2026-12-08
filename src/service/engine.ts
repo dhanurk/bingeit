@@ -113,8 +113,12 @@ export interface Engine {
   /** Opens several versions at once and keeps the highest quality that turns out healthy. */
   race(candidates: Candidate[]): Promise<void>;
   status(): EngineStatus;
-  /** The player is about to seek to `fraction` (0-1) of the film: start fetching there now. */
-  seekHint(fraction: number): void;
+  /**
+   * The player is about to seek to `fraction` (0-1) of the film: start fetching there now. With `resume`, the
+   * film is about to start there (a resume): the versions racing and the file played next start there too,
+   * header first, until the next play or race.
+   */
+  seekHint(fraction: number, resume?: boolean): void;
   /** The session and file to stream, once the title `id` is ready to play. */
   open(id: string): { session: Session; file: TorrentFileEntry } | undefined;
   stop(): Promise<void>;
@@ -166,7 +170,8 @@ export function createEngine(options: EngineOptions): Engine {
   let race: { titles: Title[]; candidates: Candidate[]; startedAt: number; timer: ReturnType<typeof setInterval> } | undefined;
   /**
    * Where the player will start, as a fraction of the file: a resume. Downloads begin there rather than at the
-   * file's start, for the racing versions too. Set by seekHint, reset by each new play or race.
+   * file's start, for the racing versions too. Set by a resume's seekHint, reset by each play (another file of
+   * the same title included) and race; a seek in the player does not change it.
    */
   let startFraction = 0;
   const startByte = (file: TorrentFileEntry) => Math.round(Math.min(1, Math.max(0, startFraction)) * file.length);
@@ -229,7 +234,7 @@ export function createEngine(options: EngineOptions): Engine {
         if (file !== undefined) {
           title.fileIndex = file;
           const f = info.files[file] as TorrentFileEntry;
-          session.prefetch(f, startByte(f)); // start downloading before the player asks, where it will start
+          session.prefetch(f, startByte(f), startFraction > 0); // start downloading before the player asks, where it will start
         }
         title.phase = 'ready';
       },
@@ -270,6 +275,7 @@ export function createEngine(options: EngineOptions): Engine {
       const id = idOf(source);
       if (current?.id === id) {
         const title = current;
+        startFraction = 0; // another file of the title (the next episode) starts at its beginning unless resumed
         if (source.fileIndex !== undefined) {
           if (title.info === undefined) title.wanted = source.fileIndex;
           else if (source.fileIndex < title.info.files.length) {
@@ -321,13 +327,15 @@ export function createEngine(options: EngineOptions): Engine {
         ...(error === undefined ? {} : { error }),
       };
     },
-    seekHint(fraction) {
-      startFraction = fraction;
-      // While versions race, each starts there; a version still without metadata starts there once it has it.
-      for (const t of race ? race.titles : current ? [current] : []) {
+    seekHint(fraction, resume = false) {
+      const at = (file: TorrentFileEntry) => Math.round(Math.min(1, Math.max(0, fraction)) * file.length);
+      if (resume) startFraction = fraction;
+      // A resume while versions race: each starts there; a version still without metadata starts there once it has it.
+      const titles = resume && race ? race.titles : current ? [current] : [];
+      for (const t of titles) {
         if (t.info === undefined || t.fileIndex === undefined) continue;
         const file = t.info.files[t.fileIndex] as TorrentFileEntry;
-        t.session.prefetch(file, startByte(file));
+        t.session.prefetch(file, at(file), resume);
       }
     },
     open(id) {
