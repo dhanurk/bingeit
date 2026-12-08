@@ -6,6 +6,27 @@ What changed for a viewer, release by release. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **2021 TVs (Tizen 6.0, Chromium 76):** the TV app builds for a TV model chosen in `.env.local`
+  (`TV_MODEL`, profiles in `tvs/`). On a 2021 Samsung TU7000 the layout no longer collapses to a blank
+  screen (CSS `min()` and flex `gap` are rewritten for its browser), and a lighter mode for TVs short of
+  memory turns off motion and trailer previews and keeps the engine's buffers small.
+- **Faster starts on a slow connection** (set per TV model): the stream's own trackers are used, the piece
+  a film starts or resumes at is fetched first, and fewer versions race.
+- **Starting a film tries again:** if the engine does not answer, it is asked up to three times and then
+  the next best version is tried, before an error is shown.
+- **Checks for every TV model:** `npm run check:tvs` builds for each one and checks what its browser and
+  its Node can run; `npm run check:tv` checks the app on a real TV; `npm run add:tv` writes a profile for
+  a new one.
+
+### Fixed
+
+- **The engine starts reliably** when the app is opened again soon after closing: it waits for the old
+  engine's port instead of failing with "The BingeIt engine did not start".
+- **Resuming a film** waits for the part it resumes at, not the beginning, and a new film's start screen
+  no longer shows the previous film's progress.
+
 ## [0.1.0] - 2026-12-05
 
 The first public version: two apps from one codebase, running on a 2022 Samsung QN90B (Tizen 6.5).

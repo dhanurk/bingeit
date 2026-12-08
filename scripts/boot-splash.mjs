@@ -8,6 +8,8 @@
 // ~1 s of parsing on the TV, before its first paint. The app removes this copy as it draws its own.
 import { transform } from 'esbuild';
 import { readdirSync, readFileSync } from 'node:fs';
+import postcss from 'postcss';
+import { chromeTarget, flexGapPlugin, lowerFlexGap } from './chrome-target.mjs';
 import { tsModule } from './ts-module.mjs';
 
 /** The design tokens, the stylesheet's unit conversion and the launch screen's rules, as the app has them. */
@@ -31,10 +33,13 @@ export async function withBootSplash(html, assetsDir, boot = '') {
   // The WebGL build: the launch screen's rules, the canvas's and the page's, with the custom properties they
   // use. The page's script puts the whole stylesheet after them (Vite's, in the script) and the properties on
   // the page (applyDesign) before it draws anything else. The other build keeps the whole stylesheet here.
-  const lowered = boot ? (await transform(launchRules(css), LAUNCH_LOWERING)).code.trim() : css;
+  const lowered = boot ? (await transform(launchRules(css), { ...LAUNCH_LOWERING, target: chromeTarget })).code.trim() : css;
   // The WebGL build's launch screen ground: a canvas, not a CSS gradient (launch-styles.ts: canvasGround).
   const ground = boot ? canvasGround(lowered, designProperties()['--bg']) : undefined;
-  const sheet = ground ? ground.css : lowered;
+  // Below Chromium 84 the page's own copy needs flex gaps as margins too, as Vite's copy has them: the launch
+  // screen is drawn from this one until the script's arrives (found by scripts/check-tvs.mjs).
+  const raw = ground ? ground.css : lowered;
+  const sheet = lowerFlexGap ? (await postcss([flexGapPlugin()]).process(raw, { from: undefined })).css : raw;
   const vars = Object.entries(boot ? usedProperties(designProperties(), sheet) : designProperties()).map(([name, value]) => `${name}:${value}`).join(';');
   const splash = readFileSync('src/ui/shell/splash.html', 'utf8').trim().replace('<div class="splash" data-testid="splash">', `<div id="boot-splash" class="splash" data-testid="splash">${ground ? ground.markup : ''}`);
   // Every script the page had, in order, loaded after the first frame (dynamic scripts not async run in order).

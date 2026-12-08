@@ -259,6 +259,7 @@ export function TvApp(deps: AppDeps) {
         backdrop={screen.backdrop}
         resumeAtMs={screen.resumeAtMs}
         label={screen.label}
+        ids={screen.ids}
         image={deps.image}
         prepare={deps.prepare}
         enabled={() => hasKeys(screen.key)}

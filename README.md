@@ -7,7 +7,8 @@ A streaming app for Samsung Tizen TVs. Browse films, series and anime with the T
 on the TV itself. Everything runs on the TV: there is no server, no account and nothing to pay for.
 
 > **Status: early development (0.x).** Both apps have known issues and are being worked on. So far they
-> have been built and tested on one TV only, a 2022 Samsung QN90B (Tizen 6.5); other models are untested.
+> have been built and tested on two TVs, a 2022 Samsung QN90B (Tizen 6.5) and a 2021 Samsung TU7000
+> (Tizen 6.0, the TV app; see [`tvs/`](tvs/README.md)); other models are untested.
 
 ## What it does
 
@@ -53,7 +54,9 @@ the first time.
    npm install
    ```
    The first install asks for your TV's IP address and certificate profile and keeps them in
-   `.env.local`, a file that is never committed. (Or write it yourself from `.env.example`.) If Tizen
+   `.env.local`, a file that is never committed. (Or write it yourself from `.env.example`.) For a TV other
+   than a 2022 one, add `TV_MODEL` there too: [`tvs/README.md`](tvs/README.md) lists the models and adds
+   new ones (`npm run add:tv`). If Tizen
    Studio is not in your home folder, set `TIZEN` and `SDB` to its `tizen` and `sdb` tools there too.
 5. **Install an app.**
    ```sh

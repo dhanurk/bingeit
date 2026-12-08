@@ -18,6 +18,7 @@ export interface WorkerLike {
 }
 
 export interface HashPoolOptions {
+  /** Worker threads; 0 hashes every piece on the main thread and allocates no arena (a TV short of memory). */
   workers: number;
   /** The shared arena; a piece larger than this is checked on the main thread. */
   arenaBytes?: number;
@@ -69,11 +70,12 @@ interface Slot {
 }
 
 export function createHashPool({ workers, arenaBytes = ARENA_BYTES, maxRestarts = 8, spawn = spawnThread }: HashPoolOptions): HashPool {
-  if (!Number.isInteger(workers) || workers < 1 || workers > 16) throw new RangeError('workers must be an integer from 1 to 16');
+  if (!Number.isInteger(workers) || workers < 0 || workers > 16) throw new RangeError('workers must be an integer from 0 to 16');
 
-  const arena = new SharedArrayBuffer(arenaBytes);
+  // No workers, no arena: the 24 MiB it would take is the scarcest thing on a small TV.
+  const arena = new SharedArrayBuffer(workers > 0 ? arenaBytes : 0);
   const arenaView = new Uint8Array(arena);
-  const ranges = new RangeAllocator(arenaBytes);
+  const ranges = new RangeAllocator(workers > 0 ? arenaBytes : 0);
   const slots: Slot[] = [];
   const queue: Job[] = [];
   const perWorker = new Array<number>(workers).fill(0);

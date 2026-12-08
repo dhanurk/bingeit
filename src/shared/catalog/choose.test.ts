@@ -83,6 +83,15 @@ describe('raceCandidates', () => {
     expect(race[0]!.label).toBe('2160p · 12.0 GB · 90 seeds');
   });
 
+  it('races a set number in all on a slow TV: the best, then a lower-quality fallback, else the next best', () => {
+    const list = [s('4k-a', 2160, 15, 30), s('4k-b', 2160, 12, 90), s('4k-c', 2160, 10, 5), s('1080', 1080, 4)];
+    expect(raceCandidates(list, { ...two, size: 2 }).map((c) => c.stream.release)).toEqual(['4k-b', '1080']);
+    // No lower quality to fall back on: the next best fills the second place.
+    expect(raceCandidates(list.slice(0, 3), { ...two, size: 2 }).map((c) => c.stream.release)).toEqual(['4k-b', '4k-a']);
+    expect(raceCandidates(list, { ...two, size: 1 }).map((c) => c.stream.release)).toEqual(['4k-b']);
+    expect(raceCandidates(list.slice(0, 1), { ...two, size: 2 }).map((c) => c.stream.release)).toEqual(['4k-a']);
+  });
+
   it('works with one version, unknown sizes, or nothing at all', () => {
     expect(raceCandidates([sizeless(s('x', 1080, 1))], two)).toEqual([{ stream: sizeless(s('x', 1080, 1)), bitrateBps: 0, label: '1080p · 50 seeds' }]);
     expect(raceCandidates([], two)).toEqual([]);

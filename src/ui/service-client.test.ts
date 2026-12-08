@@ -40,6 +40,20 @@ describe('connect', () => {
     expect(d.fetch).toHaveBeenCalledTimes(3);
     expect(d.sleep).toHaveBeenCalledTimes(2);
   });
+
+  it('waits up to a minute by default, asking the TV again every two seconds', async () => {
+    const d = deps([]);
+    await expect(connect(d)).rejects.toThrow('The BingeIt engine did not start');
+    expect(d.fetch).toHaveBeenCalledTimes(240);
+    expect(d.sleep).toHaveBeenCalledWith(250);
+    // Once at the start, then after every 8th attempt but the last: 1 + 29.
+    expect(d.launch).toHaveBeenCalledTimes(30);
+  });
+
+  it('says why when the TV refused to start the engine', async () => {
+    const d = { ...deps([]), launchError: () => 'NotFoundError' };
+    await expect(connect(d, { attempts: 2, delayMs: 1 })).rejects.toThrow('The BingeIt engine did not start (NotFoundError)');
+  });
 });
 
 describe('launchService', () => {
@@ -68,6 +82,11 @@ describe('browserDeps', () => {
     expect(fetchStub).toHaveBeenCalledWith('http://x/', undefined);
     d.launch();
     expect(launch).toHaveBeenCalledTimes(1);
+    // A refused launch is remembered, for connect() to report.
+    expect(d.launchError?.()).toBeUndefined();
+    const onFailed = launch.mock.calls[0]![2] as (e: Error) => void;
+    onFailed(new Error('UnknownError'));
+    expect(d.launchError?.()).toBe('UnknownError');
     vi.useFakeTimers();
     const slept = d.sleep(100);
     vi.advanceTimersByTime(100);

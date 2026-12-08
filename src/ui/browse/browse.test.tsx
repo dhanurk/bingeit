@@ -413,6 +413,20 @@ describe('BrowseTab loading ahead', () => {
     expect(preload.fetch.mock.lastCall?.[0]).toEqual([undefined, ...['b2', 'b3', 'b4', 'b5', 'b6', 'b7', 'b8', 'b9', 'b10', 'b11', 'b12', 'a0', 'a1'].map(small)]);
   });
 
+  it('on a lite build readies only the small backdrops and logos one key away, and loads posters lazily', () => {
+    vi.stubEnv('BINGEIT_LITE', '1');
+    const preload = { now: vi.fn(), ahead: vi.fn(), fetch: vi.fn() };
+    mount([{ id: 'a', title: 'A', items: [film('1', { logo: 'l/1' }), film('2', { logo: 'l/2' }), film('3')] }], { preload });
+    vi.advanceTimersByTime(REST_MS + CALM_MS);
+    // No full 1920x1080 backdrop decoded ahead (about 8 MB each): it still comes when focus lands (`now`).
+    expect(preload.ahead.mock.lastCall?.[0]).toEqual([small('2'), 'l/2']);
+    expect(preload.now).toHaveBeenCalledWith([small('1'), bg('1'), 'l/1']);
+    const poster = document.querySelector('.tile img') as HTMLImageElement;
+    expect(poster.getAttribute('loading')).toBe('lazy');
+    expect(poster.getAttribute('decoding')).toBe('async');
+    vi.unstubAllEnvs();
+  });
+
   it('opens a widened tile on its picture: the small backdrop under the full one, the poster dissolving over them', () => {
     mount([{ id: 'a', title: 'A', items: [film('1'), card('2'), { id: '3', kind: 'movie', name: 'No poster' }] }]);
     vi.advanceTimersByTime(REST_MS);

@@ -64,6 +64,24 @@ describe('screens entry point', () => {
     vi.useRealTimers();
   });
 
+  it.each([
+    ['a development build tells the engine which web engine the TV has, once it answers', true, ['ui started: test-agent']],
+    ['a release build does not', false, []],
+  ])('%s', async (_, dev, expected) => {
+    document.body.innerHTML = '<div id="root"></div>';
+    vi.stubEnv('BINGEIT_DEV', (dev || '') as unknown as string); // env values become strings: "false" is on
+    vi.stubGlobal('navigator', { ...navigator, userAgent: 'test-agent' });
+    const health = { app: 'bingeit', version: '0', runtime: 'node v12.4.0', uptimeSeconds: 1 };
+    const fetch = vi.fn((url: string) => (url.endsWith('/api/health') ? Promise.resolve(new Response(JSON.stringify(health))) : new Promise(() => {})));
+    vi.stubGlobal('fetch', fetch);
+    const { boot } = await import('./boot');
+    boot();
+    const started = () => fetch.mock.calls.filter(([u]) => u.endsWith('/api/log')).map((call) => (call as unknown as [string, RequestInit])[1].body).filter((b) => String(b).startsWith('ui started'));
+    await vi.waitFor(() => expect(fetch.mock.calls.some(([u]) => u.endsWith('/api/health'))).toBe(true));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(started()).toEqual(expected);
+  });
+
   it('renders the app, registers media keys and starts connecting', async () => {
     document.body.innerHTML = '<div id="root"><div id="boot-splash" class="splash"></div></div>'; // as the page's HTML holds it
     vi.stubGlobal('bootFrame', performance.now() - 5000); // on the screen a while already: its minimum is up

@@ -16,14 +16,17 @@ SDB="${SDB:-$HOME/tizen-studio/tools/sdb}"
 PROFILE="${PROFILE:-bingeit}"
 
 node scripts/build.mjs --app "$APP" $DEV
-# The debug bridge can drop the TV (or its server can stop): connect until the TV is listed.
-for i in $(seq 1 5); do
+# The debug bridge can drop the TV (or its server can stop): connect until the TV is listed as ready
+# ("device", not "offline": some TVs take 15 s or more to finish the handshake after a reconnect).
+for i in $(seq 1 20); do
+  "$SDB" devices | grep -E "^$TV[: ]" | grep -q "[[:space:]]device[[:space:]]" && break
+  "$SDB" disconnect "$TV" >/dev/null 2>&1 || true
   "$SDB" connect "$TV" >/dev/null 2>&1 || true
-  "$SDB" devices | grep -q "^$TV" && break
-  sleep 1
+  "$SDB" devices | grep -E "^$TV[: ]" | grep -q "[[:space:]]device[[:space:]]" && break
+  sleep 2
 done
 # The TV's name, as the debug bridge lists it.
-TARGET="$("$SDB" devices | awk -v tv="$TV" 'index($1, tv) == 1 { print $3 }')"
+TARGET="$("$SDB" devices | awk -v tv="$TV" 'index($1, tv) == 1 && $2 == "device" { print $3 }')"
 [ -n "$TARGET" ] || { echo "the TV at $TV does not answer: is Developer Mode on, with this computer's address?"; exit 1; }
 # A running service keeps the old code even after a reinstall: stop the app first (this app only).
 "$SDB" shell "0 kill $PACKAGE" >/dev/null 2>&1 || true

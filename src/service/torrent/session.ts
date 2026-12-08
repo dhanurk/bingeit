@@ -48,6 +48,24 @@ export interface SessionOptions {
   handshakeTimeoutMs?: number;
   /** See PENDING_BYTES. */
   maxPendingBytes?: number;
+  /** See ASSEMBLY_BYTES. */
+  maxAssemblyBytes?: number;
+  /** New pieces may always start while fewer than this many are in RAM, whatever maxPendingBytes says (default 1). */
+  minPieces?: number | undefined;
+  /** See PickOptions.urgentWaitMs (default 0). */
+  urgentWaitMs?: number | undefined;
+  /**
+   * The piece at the playhead before the file's last piece (its index, for MKV), rather than after it. With
+   * large pieces on a slow link the last piece alone could hold up the first picture by a minute.
+   */
+  playheadFirst?: boolean | undefined;
+  /**
+   * Connection attempts in flight at once, apart from the connected cap: a dead address no longer holds one of
+   * `maxPeers` for the connect and handshake timeouts. Unset: attempts count against `maxPeers`, as before.
+   */
+  maxConnecting?: number | undefined;
+  /** Try the most recently heard-of addresses first (trackers and peer exchange, fresher than old DHT ones). */
+  newestFirst?: boolean | undefined;
   /** A peer that leaves a request unanswered this long is dropped, freeing its blocks. */
   requestTimeoutMs?: number;
   /** A block the player will soon need, held this long by one peer, is asked of a second (see STUCK_AFTER_MS). */
@@ -183,7 +201,9 @@ export function openSession(options: SessionOptions): Session {
     if (focusLast < 0) return [];
     const stream = streamingOrder({ playhead, lastPiece: focusLast, have: has, window });
     first = first.filter((p) => !has(p));
-    return [...first, ...stream.filter((p) => !first.includes(p))];
+    const rest = stream.filter((p) => !first.includes(p));
+    if (options.playheadFirst && rest.length > 0) return [rest[0] as number, ...first, ...rest.slice(1)];
+    return [...first, ...rest];
   }
 
   function fill(peer: Peer): void {
@@ -199,7 +219,8 @@ export function openSession(options: SessionOptions): Session {
     const inRam = pendingBytes + picker.active().length * pieceLength;
     const room = Math.floor((maxPendingBytes - inRam) / pieceLength);
     const picks = picker.pick(peer.id, {
-      maxNew: inRam === 0 ? Math.max(1, room) : Math.max(0, room),
+      // `minPieces` may start whatever the budget: one by default, so a piece larger than it can never stall.
+      maxNew: Math.max(room, (options.minPieces ?? 1) - Math.ceil(inRam / pieceLength)),
       order: wanted,
       peerHas: (piece) => peer.wire.peerPieces.get(piece),
       have: has,
@@ -210,6 +231,7 @@ export function openSession(options: SessionOptions): Session {
       soon: first.length + Math.ceil(PREBUFFER_BYTES / pieceLength),
       now: now(),
       stuckAfterMs,
+      urgentWaitMs: options.urgentWaitMs ?? 0,
     });
     for (const pick of picks) {
       peer.inFlight++;
@@ -302,7 +324,18 @@ export function openSession(options: SessionOptions): Session {
   }
 
   function connectMore(): void {
-    while (!closed && peers.size < maxPeers && candidates.length > 0) connectPeer(candidates.shift() as string);
+    const next = () => (options.newestFirst ? candidates.pop() : candidates.shift()) as string;
+    if (options.maxConnecting === undefined) {
+      while (!closed && peers.size < maxPeers && candidates.length > 0) connectPeer(next());
+      return;
+    }
+    let connected = 0;
+    for (const p of peers.values()) if (p.handshaken) connected++;
+    let connecting = peers.size - connected;
+    while (!closed && connecting < options.maxConnecting && connected < maxPeers && candidates.length > 0) {
+      connectPeer(next());
+      connecting++;
+    }
   }
 
   function connectPeer(address: string): void {
@@ -326,6 +359,8 @@ export function openSession(options: SessionOptions): Session {
       if (theirs !== infoHash) return drop(peer);
       peer.handshaken = true;
       clearTimeout(peer.handshakeTimer);
+      // One attempt fewer in flight: room for the next, when attempts have a budget of their own.
+      if (options.maxConnecting !== undefined) connectMore();
       if (store !== undefined) return greet(peer, false);
       if (info === undefined) wire.ut_metadata.fetch();
     });
@@ -369,7 +404,7 @@ export function openSession(options: SessionOptions): Session {
         badPieces++;
       }
     }
-    picker = new Picker({ ...t, maxActive: Math.max(2, Math.floor(ASSEMBLY_BYTES / t.pieceLength)) });
+    picker = new Picker({ ...t, maxActive: Math.max(2, Math.floor((options.maxAssemblyBytes ?? ASSEMBLY_BYTES) / t.pieceLength)) });
     // A block only counts as stuck after a while: look again now and then, or a peer that found
     // nothing to take would not be asked until some other event.
     rescueTimer = setInterval(fillAll, Math.max(50, Math.floor(stuckAfterMs / 2)));
@@ -452,8 +487,10 @@ export function openSession(options: SessionOptions): Session {
       return Readable.from(read(file, range.start ?? 0, range.end ?? file.length - 1));
     },
     prefetch(file, atByte = 0) {
-      first = [lastPieceOf(file)];
       const at = Math.min(Math.max(0, atByte), file.length - 1);
+      // The player reads the file's header (its first piece) and, for MKV, its index (the last) before it jumps
+      // to a resume point: starting mid-file, both are fetched first.
+      first = at > 0 ? [firstPiece(file), lastPieceOf(file)] : [lastPieceOf(file)];
       focusOn(Math.floor((file.offset + at) / (info as TorrentInfo).pieceLength), lastPieceOf(file));
     },
     buffered(file) {

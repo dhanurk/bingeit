@@ -5,6 +5,8 @@ export interface ClientDeps {
   fetch(url: string, init?: RequestInit): Promise<Response>;
   /** Asks the TV to start the background service (a no-op if it is running). */
   launch(): void;
+  /** Why the TV last refused to start it, if it said. */
+  launchError?(): string | undefined;
   sleep(ms: number): Promise<void>;
 }
 
@@ -22,13 +24,21 @@ async function probe(deps: ClientDeps): Promise<Health | undefined> {
   }
 }
 
-/** Starts the engine and waits until it answers. */
-export async function connect(deps: ClientDeps, { attempts = 40, delayMs = 250 } = {}): Promise<Health> {
+/**
+ * Starts the engine and waits until it answers: up to a minute, asking the TV again every two seconds. A slower
+ * TV (a 2021 TU7000 on Tizen 6.0) can take far longer than the 10 s first allowed, and can drop a launch while
+ * an earlier engine is still being stopped in its shared service process.
+ */
+export async function connect(deps: ClientDeps, { attempts = 240, delayMs = 250, relaunchEvery = 8 } = {}): Promise<Health> {
   deps.launch();
   for (let attempt = 1; ; attempt++) {
     const health = await probe(deps);
     if (health) return health;
-    if (attempt >= attempts) throw new Error('The BingeIt engine did not start');
+    if (attempt >= attempts) {
+      const why = deps.launchError?.();
+      throw new Error(`The BingeIt engine did not start${why ? ` (${why})` : ''}`);
+    }
+    if (attempt % relaunchEvery === 0) deps.launch();
     await deps.sleep(delayMs);
   }
 }
@@ -78,16 +88,18 @@ export interface TizenApi {
   application: { launch(id: string, ok: () => void, fail: (error: Error) => void): void };
 }
 
-export function launchService(tizen: TizenApi | undefined): void {
-  // Failure needs no handling here: connect() times out and the screen says so.
-  tizen?.application.launch(SERVICE_APP_ID, () => {}, () => {});
+export function launchService(tizen: TizenApi | undefined, onFail: (error: Error) => void = () => {}): void {
+  // A failure is only remembered: connect() asks again, and says why if it gives up.
+  tizen?.application.launch(SERVICE_APP_ID, () => {}, onFail);
 }
 
 /** The real dependencies, in the TV's web engine (or a desktop browser). */
 export function browserDeps(tizen: TizenApi | undefined): ClientDeps {
+  let refused: string | undefined;
   return {
     fetch: (url, init) => fetch(url, init),
-    launch: () => launchService(tizen),
+    launch: () => launchService(tizen, (error) => (refused = error.message)),
+    launchError: () => refused,
     sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   };
 }

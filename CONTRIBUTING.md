@@ -32,6 +32,7 @@ npm run local:gl     # the WebGL app in a desktop browser, at http://127.0.0.1:5
 - **Types clean:** `npm run typecheck`.
 - **The engine runs on Node 12.16** on the TV, and the screens on Chromium 85. For anything in
   `src/service/`, run `npm run check:node12`. For the screens, avoid web features newer than Chromium 85.
+  Older TVs get their own build (`tvs/`): `npm run check:tvs` checks every model's.
 - **No hardcoded sizes.** Every shared size is a design token in `src/ui/design/tokens.ts`, in design
   units on a 1920×1080 grid.
 - **Smoothness is a requirement, not a polish step.** Motion never waits for the network or a decode

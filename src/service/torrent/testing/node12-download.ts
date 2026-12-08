@@ -31,7 +31,8 @@ import { makeTorrent, randomData, Seeder } from './seeder';
   await session.close();
   await seeder.stop();
   await pool.close();
-  await fs.rmdir(root, { recursive: true });
+  // `recursive` arrived in Node 12.10: on an older TV runtime (12.4) the temporary folder is left behind.
+  await fs.rmdir(root, { recursive: true }).catch(() => {});
   console.log(JSON.stringify({ same, runtime: process.version, ...stats }));
   process.exit(same && stats.evictedPieces > 0 ? 0 : 1);
 })();

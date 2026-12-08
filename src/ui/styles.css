@@ -161,6 +161,15 @@ img.fade.still { transition: none; }
 .skeleton { flex: none; width: var(--tile-w); height: var(--tile-h); border-radius: 16px;
   background: linear-gradient(100deg, var(--surface) 40%, var(--surface-2) 50%, var(--surface) 60%) 0 0 / 300% 100%; animation: shimmer 1.4s linear infinite; }
 @keyframes shimmer { to { background-position: -150% 0; } }
+/* Lite builds (a TV short of paint time): a still placeholder, not a repaint of every row every frame. */
+.lite .skeleton { animation: none; background: var(--surface); }
+/* Lite builds: no motion. While anything moves, a 2021 TU700D redraws on the page's thread every frame, and its
+   frames are slow: 12 key presses cost ~9.6 s of the browser's own work with motion and ~4.6 s without, idle
+   rising from ~1.7 s to ~7 s (CPU profiles on the TV, 2026-12-07). No single animation was the cause; any one
+   kept the frames coming. Rows and tiles jump instead of sliding. The buffering spinner and the search cursor
+   still move, so a wait never looks frozen. */
+.lite *, .lite *::before, .lite *::after { transition: none !important; }
+.lite *:not(.spinner):not(.cursor), .lite *::before, .lite *::after { animation: none !important; }
 
 /* Filters */
 .chips { display: flex; gap: 14px; padding: 18px var(--gutter) 0; }

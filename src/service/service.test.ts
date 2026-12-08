@@ -57,11 +57,35 @@ describe('createService', () => {
     expect(res.body).toBe('');
   });
 
-  it('rejects start when the port is taken', async () => {
+  it('rejects start when the port stays taken', async () => {
     service = createService(options);
     const port = await service.start();
-    const second = createService({ ...options, port });
+    const second = createService({ ...options, port, listenRetries: 2, listenRetryMs: 5 });
     await expect(second.start()).rejects.toThrow(/EADDRINUSE/);
+  });
+
+  it('waits for a port an engine still being stopped holds, then takes it', async () => {
+    const old = createService(options);
+    const port = await old.start();
+    service = createService({ ...options, port, listenRetryMs: 20 });
+    const starting = service.start();
+    setTimeout(() => void old.stop(), 60);
+    await expect(starting).resolves.toBe(port);
+    expect((await request(port, 'GET', '/api/health')).status).toBe(200);
+  });
+
+  it('waits half a second between tries by default', async () => {
+    service = createService(options);
+    const port = await service.start();
+    const second = createService({ ...options, port, listenRetries: 1 });
+    const started = Date.now();
+    await expect(second.start()).rejects.toThrow(/EADDRINUSE/);
+    expect(Date.now() - started).toBeGreaterThanOrEqual(450);
+  });
+
+  it('does not retry other listen errors', async () => {
+    const bad = createService({ ...options, host: '256.0.0.1' });
+    await expect(bad.start()).rejects.toThrow();
   });
 
   it('stops cleanly, and stopping twice or before starting is harmless', async () => {

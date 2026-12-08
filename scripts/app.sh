@@ -2,7 +2,12 @@
 #   APP=tv      the TV app (the default): screens as web pages
 #   APP=tv-gl   the TV-GL app, installed beside it under its own name: screens drawn with WebGL
 # The TV's address comes from TV, in the environment or in .env.local (see .env.example).
+# TV_MODEL (in .env.local) adds that model's build settings from tvs/; .env.local is read again so it wins.
 [ -f .env.local ] && { set -a; . ./.env.local; set +a; }
+if [ -n "${TV_MODEL:-}" ]; then
+  [ -f "tvs/$TV_MODEL.env" ] || { echo "no TV model tvs/$TV_MODEL.env (see tvs/README.md)"; exit 1; }
+  set -a; . "./tvs/$TV_MODEL.env"; [ -f .env.local ] && . ./.env.local; set +a
+fi
 APP="${APP:-tv}"
 app_field() { python3 -c 'import json,sys; print(json.load(open("src/shared/apps.json"))[sys.argv[1]][sys.argv[2]])' "$APP" "$1"; }
 PACKAGE="$(app_field package)"

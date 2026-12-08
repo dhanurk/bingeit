@@ -8,7 +8,8 @@ import type { StreamOption } from '../../shared/catalog/streams';
 import { versionOptions, type VersionOption } from './model';
 import type { PlayRequest } from './play';
 
-export const magnetOf = (s: StreamOption): string => `magnet:?xt=urn:btih:${s.infoHash}&dn=${encodeURIComponent(s.release)}`;
+export const magnetOf = (s: StreamOption): string =>
+  `magnet:?xt=urn:btih:${s.infoHash}&dn=${encodeURIComponent(s.release)}${(s.trackers ?? []).map((t) => `&tr=${encodeURIComponent(t)}`).join('')}`;
 
 /** What a request needs to know about the title. */
 export interface TitleBasics {
@@ -25,6 +26,15 @@ export interface RequestOptions {
   startAtMs?: number;
 }
 
+/**
+ * How many versions race when Play is pressed, from the build (BINGEIT_RACE_SIZE): unset, the usual
+ * (choose.ts). A slow link split many ways lets none of them pass, so a slow TV races 2.
+ */
+export function raceSize(env: string | undefined = import.meta.env.BINGEIT_RACE_SIZE): number | undefined {
+  const n = Number(env);
+  return env && Number.isInteger(n) && n > 0 ? n : undefined;
+}
+
 export const targetOf = (title: TitleBasics, episode: Episode | undefined): Playable => (episode ? { kind: 'series', id: episode.id } : { kind: 'movie', id: title.card.id });
 
 /** Plays `stream`; with `race`, the top versions of that list race and the best healthy one plays. */
@@ -32,7 +42,7 @@ export function requestFor(title: TitleBasics, stream: StreamOption, episode: Ep
   const label = episode ? `S${episode.season}:E${episode.episode} · ${episode.name}` : undefined;
   const target = targetOf(title, episode);
   const candidates = race
-    ? raceCandidates(race, { runtimeSeconds: runtimeSeconds(title.runtime), bandwidthBps: options.bandwidthBps }).map((c) => ({
+    ? raceCandidates(race, { runtimeSeconds: runtimeSeconds(title.runtime), bandwidthBps: options.bandwidthBps, size: raceSize() }).map((c) => ({
         magnet: magnetOf(c.stream),
         ...(c.stream.fileIndex === undefined ? {} : { fileIndex: c.stream.fileIndex }),
         bitrateBps: c.bitrateBps,

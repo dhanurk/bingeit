@@ -25,6 +25,15 @@ describe('parseTorrentioStream', () => {
     });
   });
 
+  it("keeps the torrent's own public trackers, not local ones or DHT entries", () => {
+    const s = parseTorrentioStream({
+      ...raw('Torrentio\n1080p', 'X 1080p\n👤 5 💾 1 GB'),
+      sources: ['tracker:http://retracker.local/announce', 'tracker:udp://opentor.org:2710', 'dht:' + 'a'.repeat(40), 'tracker:udp://tracker.opentrackr.org:1337/announce', 'tracker:ftp://odd'],
+    });
+    expect(s?.trackers).toEqual(['udp://opentor.org:2710', 'udp://tracker.opentrackr.org:1337/announce']);
+    expect(parseTorrentioStream({ ...raw('Torrentio\n1080p', 'X 1080p'), sources: ['dht:x'] })).not.toHaveProperty('trackers');
+  });
+
   it('understands episode listings, MB sizes, x265, Dolby Vision and DTS', () => {
     const s = parseTorrentioStream(
       raw('Torrentio\n1080p', 'The.Office.US.S02.1080p.BluRay.x265\nThe.Office.US.S02E03.1080p.BluRay.x265-RARBG.mp4\n👤 490 💾 343.71 MB ⚙️ ThePirateBay', 'c'.repeat(40), 47),

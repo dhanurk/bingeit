@@ -21,6 +21,8 @@ export interface StartingProps {
   label?: string | undefined;
   /** The torrent that will play (a race may have picked another than asked): its id, name and file. */
   onReady(id: string, release: string | undefined, fileIndex: number): void;
+  /** The ids of the versions asked for (starting-state.ts). */
+  ids?: readonly string[] | undefined;
   onCancel(): void;
 }
 

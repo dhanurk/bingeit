@@ -10,10 +10,10 @@ import { cueAt, type Cue } from '../../shared/subtitles/cues';
 import type { SubtitleMenu } from '../../shared/subtitles/load';
 import { formatTime } from './format';
 import type { VideoPlayer } from './video-player';
+import { progressEveryMs } from '../lite';
 
 /** How often the subtitle checks the player's position. */
 const SUBTITLE_TICK_MS = 250;
-const PROGRESS_MS = 10_000;
 const STATUS_MS = 1000;
 /** A series: the next-episode card shows this long before the end. */
 export const NEXT_LEAD_MS = 22_000;
@@ -195,7 +195,7 @@ export function createFilm(props: FilmProps): PageFilm {
         setStarted(true);
         player.play();
         setPlaying(true);
-        progress = setInterval(tell, PROGRESS_MS);
+        progress = setInterval(tell, progressEveryMs());
       },
       (e: Error) => {
         report(`open failed: ${e.message}`);

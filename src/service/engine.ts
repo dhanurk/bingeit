@@ -26,9 +26,33 @@ export interface EngineOptions {
   now?: () => number;
   /** Tests: a store that fails as a full disk would. */
   openStore?: SessionOptions['openStore'];
+  /**
+   * RAM limits for a TV with little to spare (config.ts, memoryProfile): connections and pieces in RAM for a
+   * version on trial, for the one playing, and pieces being assembled. Unset: the defaults below.
+   */
+  memory?: MemoryLimits | undefined;
   /** The start-up race's clock and how often it judges (tests shorten these). */
   raceClock?: () => number;
   raceTickMs?: number;
+}
+
+export interface Limits {
+  maxPeers: number;
+  maxPendingBytes: number;
+}
+
+export interface MemoryLimits {
+  trial: Limits;
+  winner: Limits;
+  assemblyBytes: number;
+  /** For a slow link and little RAM (session.ts): pieces always allowed, the urgent wait, the playhead first. */
+  minPieces?: number;
+  urgentWaitMs?: number;
+  playheadFirst?: boolean;
+  /** Peer connections (session.ts): attempts in flight apart from the cap, the handshake timeout, newest first. */
+  maxConnecting?: number;
+  handshakeTimeoutMs?: number;
+  newestFirst?: boolean;
 }
 
 /** One version in the start-up race. */
@@ -79,6 +103,8 @@ export type EngineStatus =
       aheadBytes?: number;
       stats?: SessionStats;
       error?: string;
+      /** A failed race: the versions that raced (their ids), so a screen can tell it is about its own start. */
+      raced?: string[];
     };
 
 export interface Engine {
@@ -138,7 +164,14 @@ export function createEngine(options: EngineOptions): Engine {
   const { cacheRoot, hashPool, port, connect, discover, now = Date.now, raceClock = Date.now, raceTickMs = 1000 } = options;
   let current: Title | undefined;
   let race: { titles: Title[]; candidates: Candidate[]; startedAt: number; timer: ReturnType<typeof setInterval> } | undefined;
-  let raceFailure: string | undefined;
+  /**
+   * Where the player will start, as a fraction of the file: a resume. Downloads begin there rather than at the
+   * file's start, for the racing versions too. Set by seekHint, reset by each new play or race.
+   */
+  let startFraction = 0;
+  const startByte = (file: TorrentFileEntry) => Math.round(Math.min(1, Math.max(0, startFraction)) * file.length);
+  /** Why the last race found nobody, and the versions it raced. */
+  let raceFailure: { error: string; raced: string[] } | undefined;
 
   const clean = (active: string[]) =>
     cleanCache(cacheRoot, { budgetBytes: options.cacheBudgetBytes, maxAgeMs: options.maxAgeMs, now: now(), active: new Set(active) });
@@ -162,7 +195,7 @@ export function createEngine(options: EngineOptions): Engine {
   }
 
   /** Opens a session for one version; it reports in `title` as it goes. */
-  function openTitle(id: string, source: Source, limits?: { maxPeers: number; maxPendingBytes: number }): Title {
+  function openTitle(id: string, source: Source, limits?: Limits): Title {
     const session = openSession({
       source: withTrackers(source),
       cacheRoot,
@@ -172,6 +205,17 @@ export function createEngine(options: EngineOptions): Engine {
       port,
       ...(discover ? { discover } : {}),
       ...limits,
+      ...(options.memory
+        ? {
+            maxAssemblyBytes: options.memory.assemblyBytes,
+            minPieces: options.memory.minPieces,
+            urgentWaitMs: options.memory.urgentWaitMs,
+            playheadFirst: options.memory.playheadFirst,
+            maxConnecting: options.memory.maxConnecting,
+            handshakeTimeoutMs: options.memory.handshakeTimeoutMs,
+            newestFirst: options.memory.newestFirst,
+          }
+        : {}),
       // A full disk: everything but what plays goes, whatever the budget says.
       onDiskFull: () => void freeAllBut(cacheRoot, id, { maxAgeMs: options.maxAgeMs, now: now() }),
       ...(options.openStore ? { openStore: options.openStore } : {}),
@@ -184,7 +228,8 @@ export function createEngine(options: EngineOptions): Engine {
         const file = chooseFile(info, title.wanted);
         if (file !== undefined) {
           title.fileIndex = file;
-          session.prefetch(info.files[file] as TorrentFileEntry); // start downloading before the player asks
+          const f = info.files[file] as TorrentFileEntry;
+          session.prefetch(f, startByte(f)); // start downloading before the player asks, where it will start
         }
         title.phase = 'ready';
       },
@@ -208,12 +253,12 @@ export function createEngine(options: EngineOptions): Engine {
     clearInterval(r.timer);
     race = undefined;
     if (verdict.decision === 'nobody') {
-      raceFailure = NOBODY;
+      raceFailure = { error: NOBODY, raced: r.titles.map((t) => t.id) };
       for (const t of r.titles) void t.session.discard();
       return;
     }
     const winner = r.titles[verdict.winner] as Title;
-    winner.session.setLimits(WINNER_LIMITS);
+    winner.session.setLimits(options.memory?.winner ?? WINNER_LIMITS);
     winner.runnersUp = verdict.order.filter((i) => i !== verdict.winner).map((i) => r.candidates[i] as Candidate);
     for (const t of r.titles) if (t !== winner) void t.session.discard();
     current = winner;
@@ -229,21 +274,24 @@ export function createEngine(options: EngineOptions): Engine {
           if (title.info === undefined) title.wanted = source.fileIndex;
           else if (source.fileIndex < title.info.files.length) {
             title.fileIndex = source.fileIndex;
-            title.session.prefetch(title.info.files[source.fileIndex] as TorrentFileEntry);
+            const f = title.info.files[source.fileIndex] as TorrentFileEntry;
+            title.session.prefetch(f, startByte(f));
           }
         }
         return { id };
       }
       await stop();
       await clean([id]);
-      current = openTitle(id, source);
+      startFraction = 0;
+      current = openTitle(id, source, options.memory?.winner);
       return { id };
     },
     async race(candidates) {
       const ids = candidates.map((c) => idOf(c.source));
       await stop();
       await clean(ids);
-      const titles = candidates.map((c, i) => openTitle(ids[i] as string, c.source, TRIAL_LIMITS));
+      startFraction = 0;
+      const titles = candidates.map((c, i) => openTitle(ids[i] as string, c.source, options.memory?.trial ?? TRIAL_LIMITS));
       race = { titles, candidates, startedAt: raceClock(), timer: setInterval(judge, raceTickMs) };
     },
     status() {
@@ -259,7 +307,7 @@ export function createEngine(options: EngineOptions): Engine {
           }),
         };
       }
-      if (raceFailure) return { phase: 'failed', id: 'race', error: raceFailure };
+      if (raceFailure) return { phase: 'failed', id: 'race', error: raceFailure.error, raced: raceFailure.raced };
       if (current === undefined) return { phase: 'idle' };
       const { id, phase, info, fileIndex, error } = current;
       return {
@@ -274,9 +322,13 @@ export function createEngine(options: EngineOptions): Engine {
       };
     },
     seekHint(fraction) {
-      if (current?.info === undefined || current.fileIndex === undefined) return;
-      const file = current.info.files[current.fileIndex] as TorrentFileEntry;
-      current.session.prefetch(file, Math.round(Math.min(1, Math.max(0, fraction)) * file.length));
+      startFraction = fraction;
+      // While versions race, each starts there; a version still without metadata starts there once it has it.
+      for (const t of race ? race.titles : current ? [current] : []) {
+        if (t.info === undefined || t.fileIndex === undefined) continue;
+        const file = t.info.files[t.fileIndex] as TorrentFileEntry;
+        t.session.prefetch(file, startByte(file));
+      }
     },
     open(id) {
       if (current?.id !== id || current.info === undefined || current.fileIndex === undefined) return undefined;

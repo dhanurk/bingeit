@@ -58,16 +58,19 @@ const RACE_SIZE = 4;
  */
 export function raceCandidates(
   streams: readonly StreamOption[],
-  { runtimeSeconds: duration, bandwidthBps }: { runtimeSeconds: number; bandwidthBps: number },
+  { runtimeSeconds: duration, bandwidthBps, size }: { runtimeSeconds: number; bandwidthBps: number; size?: number | undefined },
 ): RaceCandidate[] {
   const least = Math.min(...streams.map(penalty));
   const bitrate = (s: StreamOption) => (s.sizeBytes ? s.sizeBytes / duration : 0);
   // The connection's own limit, in bytes per second, with the same headroom selectQuality keeps.
   const carries = (s: StreamOption) => bitrate(s) * 8 <= bandwidthBps * 0.8;
   const pool = streams.filter((s) => penalty(s) === least && carries(s)).sort((a, b) => b.height - a.height || b.seeds - a.seeds);
-  const picked = pool.slice(0, RACE_SIZE);
+  // A set size (a slow TV: 2) counts the lower-quality fallback in, and fills with the next best without one;
+  // unset, the best RACE_SIZE plus that fallback.
+  const picked = pool.slice(0, size === undefined ? RACE_SIZE : Math.max(1, size - 1));
   const top = picked[0];
   const lower = pool.find((s) => top !== undefined && s.height < top.height && !picked.includes(s));
   if (lower) picked.push(lower);
-  return picked.map((s) => ({ stream: s, bitrateBps: Math.round(bitrate(s)), label: versionLabel(s) }));
+  else if (size !== undefined && pool[picked.length]) picked.push(pool[picked.length] as StreamOption);
+  return (size === undefined ? picked : picked.slice(0, size)).map((s) => ({ stream: s, bitrateBps: Math.round(bitrate(s)), label: versionLabel(s) }));
 }

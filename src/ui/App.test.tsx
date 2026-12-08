@@ -4,7 +4,7 @@ import type { Catalog } from '../shared/catalog/catalog';
 import type { Health } from '../shared/protocol';
 import { STORE_KEY, createTrailerAvailability } from './trailer/availability';
 import type { SurfaceEvent } from '../shared/host-protocol';
-import { App, DEFAULT_BANDWIDTH_BPS, SPLASH_MAX_MS, SPLASH_MS, badgeTarget } from './App';
+import { App, DEFAULT_BANDWIDTH_BPS, SPLASH_MAX_MS, SPLASH_MS, badgeTarget, defaultBandwidthBps } from './App';
 import { progressOf } from './history/progress';
 import { BACKDROP_TRAILER_REST_MS } from './title/title-state';
 import { PREVIEW_REST_MS } from './design/motion';
@@ -421,6 +421,109 @@ describe('App', () => {
     expect(p.open).toHaveBeenCalledWith('http://127.0.0.1:8642/stream/won');
   });
 
+  it('tries the race again when the engine did not answer, reconnecting between tries', async () => {
+    const c = catalog();
+    c.streams = vi.fn(() =>
+      Promise.resolve([
+        { infoHash: 'a', quality: '1080p' as const, height: 1080, seeds: 9, release: 'A', sizeBytes: 1e9 },
+        { infoHash: 'b', quality: '720p' as const, height: 720, seeds: 9, release: 'B', sizeBytes: 5e8 },
+      ]),
+    );
+    const race = vi.fn<EngineClient['race']>().mockRejectedValueOnce(new TypeError('Failed to fetch')).mockResolvedValue(undefined);
+    const e = engine({ race });
+    const connect = vi.fn(() => Promise.resolve(health));
+    render(() => <App connect={connect} engine={e} catalog={c} createPlayer={player} fetchText={fetchText} history={memory()} library={lib()} />);
+    await start();
+    press(OK);
+    await tick();
+    press(OK);
+    await tick();
+    expect(race).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1000); // the wait before the second try
+    expect(race).toHaveBeenCalledTimes(2);
+    expect(connect).toHaveBeenCalledTimes(2); // at boot, then between the tries
+    expect(e.log).toHaveBeenCalledWith('start: try 1 of 3 failed: Failed to fetch');
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('falls back to the best version alone when the race fails 3 times, then says what was tried if that fails', async () => {
+    const c = catalog();
+    c.streams = vi.fn(() =>
+      Promise.resolve([
+        { infoHash: 'a', quality: '1080p' as const, height: 1080, seeds: 9, release: 'A', sizeBytes: 1e9 },
+        { infoHash: 'b', quality: '720p' as const, height: 720, seeds: 9, release: 'B', sizeBytes: 5e8 },
+      ]),
+    );
+    const down = () => Promise.reject(new TypeError('Failed to fetch'));
+    const e = engine({ race: vi.fn(down), play: vi.fn(down) });
+    render(() => <App connect={() => Promise.resolve(health)} engine={e} catalog={c} createPlayer={player} fetchText={fetchText} history={memory()} library={lib()} />);
+    await start();
+    press(OK);
+    await tick();
+    press(OK);
+    await tick();
+    await vi.advanceTimersByTimeAsync(3000); // 1 s, then 2 s between the tries
+    expect(e.race).toHaveBeenCalledTimes(3);
+    // The failsafe: the best version (listed first) on its own.
+    expect(e.play).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(e.play).mock.calls[0]![0]).toContain('btih:a');
+    expect(screen.getByRole('alert').textContent).toBe('The BingeIt engine did not answer after 3 tries. Check that the TV is online, then try again.');
+  });
+
+  it('never plays an earlier film the engine still reports while this one starts', async () => {
+    const A = 'a'.repeat(40);
+    const B = 'b'.repeat(40);
+    const c = catalog();
+    c.streams = vi.fn(() =>
+      Promise.resolve([
+        { infoHash: A, quality: '1080p' as const, height: 1080, seeds: 9, release: 'A', sizeBytes: 1e9 },
+        { infoHash: B, quality: '720p' as const, height: 720, seeds: 9, release: 'B', sizeBytes: 5e8 },
+      ]),
+    );
+    const stale = { phase: 'ready' as const, id: 'c'.repeat(40), name: 'Earlier film', stats, files: [], fileIndex: 0, fileLength: 10, bufferedBytes: 10 };
+    const own = { phase: 'ready' as const, id: B, name: 'B release', stats, files: [], fileIndex: 0, fileLength: 10, bufferedBytes: 10 };
+    const e = engine({ status: vi.fn().mockResolvedValueOnce(stale).mockResolvedValueOnce(stale).mockResolvedValue(own) });
+    const p = player();
+    render(() => <App connect={() => Promise.resolve(health)} engine={e} catalog={c} createPlayer={() => p} fetchText={fetchText} history={memory()} library={lib()} />);
+    await start();
+    press(OK);
+    await tick();
+    press(OK);
+    await tick();
+    await vi.advanceTimersByTimeAsync(600);
+    expect(p.open).not.toHaveBeenCalledWith(`http://127.0.0.1:8642/stream/${'c'.repeat(40)}`);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(p.open).toHaveBeenCalledWith(`http://127.0.0.1:8642/stream/${B}`);
+  });
+
+  it('on resume with a set race size, counts the last played version in', async () => {
+    vi.stubEnv('BINGEIT_RACE_SIZE', '2');
+    const c = catalog();
+    c.streams = vi.fn(() =>
+      Promise.resolve([
+        { infoHash: 'a', quality: '1080p' as const, height: 1080, seeds: 9, release: 'A', sizeBytes: 1e9 },
+        { infoHash: 'c', quality: '1080p' as const, height: 1080, seeds: 3, release: 'C', sizeBytes: 1e9 },
+        { infoHash: 'b', quality: '720p' as const, height: 720, seeds: 9, release: 'B', sizeBytes: 5e8 },
+      ]),
+    );
+    const history = memory();
+    history.save({ card, playKey: 'tt1', positionMs: 600_000, durationMs: 6_000_000, source: { magnet: 'magnet:?xt=urn:btih:b&dn=B', release: 'B', height: 720, label: '720p' } });
+    const e = engine();
+    render(() => <App connect={() => Promise.resolve(health)} engine={e} catalog={c} createPlayer={player} fetchText={fetchText} history={history} library={lib()} />);
+    await start();
+    press(DOWN);
+    press(OK);
+    await tick();
+    press(OK);
+    await tick();
+    const raced = (e.race as ReturnType<typeof vi.fn>).mock.calls[0]![0] as Array<{ label: string; preferred?: boolean }>;
+    expect(raced.map((x) => [x.label, x.preferred === true])).toEqual([
+      ['Last played · 720p', true],
+      ['1080p · 954 MB · 9 seeds', false],
+    ]);
+    vi.unstubAllEnvs();
+  });
+
   it('on resume races the torrent played last time first, and remembers the winner', async () => {
     const c = catalog();
     c.streams = vi.fn(() =>
@@ -447,6 +550,8 @@ describe('App', () => {
       ['Last played · 720p', true, 2],
       ['1080p · 954 MB · 9 seeds', false, undefined],
     ]);
+    // Once the race is asked for, the engine hears where the film resumes: 10 min of 100, a tenth in.
+    expect(e.seekHint).toHaveBeenCalledWith(0.1);
     press(BACK);
     await tick();
     expect(history.lastSource('tt1')).toEqual({ magnet: 'magnet:?xt=urn:btih:b&dn=B', release: 'B', height: 720, label: '720p', fileIndex: 2 }); // its own label, without the words it raced under
@@ -559,6 +664,18 @@ describe('App', () => {
     await start();
     await vi.advanceTimersByTimeAsync(PREVIEW_REST_MS);
     expect(document.querySelector('.tile.expanded iframe')?.getAttribute('src')).toBe('http://127.0.0.1:8642/trailer.html?v=yt1&mode=preview');
+  });
+
+  it("on a lite build starts no trailer by itself when focus rests: YouTube's player stalled the page", async () => {
+    vi.stubEnv('BINGEIT_LITE', '1');
+    const c = catalog();
+    c.list = vi.fn(() => Promise.resolve([{ ...card, trailers: ['yt1'] }]));
+    render(() => <App connect={() => Promise.resolve(health)} engine={engine()} catalog={c} createPlayer={player} fetchText={fetchText} history={memory()} library={lib()} />);
+    await start();
+    await vi.advanceTimersByTimeAsync(PREVIEW_REST_MS * 2);
+    expect(document.querySelector('.tile.expanded')).toBeTruthy(); // the tile still widens on its picture
+    expect(document.querySelector('iframe')).toBeNull();
+    vi.unstubAllEnvs();
   });
 
   it('streams no trailer out of sight: a covered screen or a tab left behind drops its preview', async () => {
@@ -899,5 +1016,19 @@ describe('App', () => {
     expect(screen.getByRole('alert').textContent).toBe('not a magnet link');
     press(OK);
     expect(visible()?.querySelector('.page .info')).toBeTruthy();
+  });
+});
+
+describe('defaultBandwidthBps', () => {
+  it('assumes 40 Mbit/s unless the build says otherwise', () => {
+    expect(DEFAULT_BANDWIDTH_BPS).toBe(40e6);
+    expect(defaultBandwidthBps(undefined)).toBe(40e6);
+    expect(defaultBandwidthBps('')).toBe(40e6);
+    expect(defaultBandwidthBps('fast')).toBe(40e6);
+    expect(defaultBandwidthBps('0')).toBe(40e6);
+  });
+
+  it("takes a slower TV's own figure, in Mbit/s", () => {
+    expect(defaultBandwidthBps('12')).toBe(12e6);
   });
 });

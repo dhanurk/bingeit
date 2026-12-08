@@ -28,6 +28,15 @@ describe('openBlackbox', () => {
     next.stop();
   });
 
+  it('beats less often when asked (a TV with slow flash: every 5 s)', () => {
+    const file = path.join(dir, 'slow.json');
+    let n = 0;
+    const box = openBlackbox(file, () => ({ n: ++n }), () => 1, 5000);
+    vi.advanceTimersByTime(14_999);
+    box.stop();
+    expect(n).toBe(2);
+  });
+
   it('keeps only the last beats and events', () => {
     const file = path.join(dir, 'b.json');
     const box = openBlackbox(file, () => ({}), () => 1);
