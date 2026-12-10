@@ -31,7 +31,7 @@ version and date.
    npm run release        # types, tests, the Node 12 check; then dist/release/bingeit-<app>-<version>.wgt
    ```
    Install each on a TV (`npm run install:tv`, `npm run install:tv-gl`) and check that it starts, browses
-   and plays.
+   and plays. Build the Mac app too (`npm run desktop:pack`) and check the same on it.
 4. Publish:
    ```sh
    git push origin main --follow-tags
