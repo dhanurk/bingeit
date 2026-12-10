@@ -16,14 +16,23 @@ SDB="${SDB:-$HOME/tizen-studio/tools/sdb}"
 PROFILE="${PROFILE:-bingeit}"
 
 node scripts/build.mjs --app "$APP" $DEV
-# The debug bridge can drop the TV (or its server can stop): connect until the TV is listed.
-for i in $(seq 1 5); do
-  "$SDB" connect "$TV" >/dev/null 2>&1 || true
-  "$SDB" devices | grep -q "^$TV" && break
-  sleep 1
+# The debug bridge can drop the TV (or its server can stop): connect until the TV is listed as ready
+# ("device"). Listed "offline", it is still finishing the handshake, which takes 15 s or more on some TVs
+# (a 2021 TU7000): wait, as a reconnect would start it over; only after 20 s of that, start over once.
+sdb_state() { "$SDB" devices | awk -v tv="$TV" 'index($1, tv) == 1 { print $2; exit }'; }
+for i in $(seq 1 30); do
+  state="$(sdb_state)"
+  [ "$state" = device ] && break
+  if [ -z "$state" ]; then
+    "$SDB" connect "$TV" >/dev/null 2>&1 || true
+  elif [ $((i % 10)) -eq 0 ]; then
+    "$SDB" disconnect "$TV" >/dev/null 2>&1 || true
+    "$SDB" connect "$TV" >/dev/null 2>&1 || true
+  fi
+  sleep 2
 done
 # The TV's name, as the debug bridge lists it.
-TARGET="$("$SDB" devices | awk -v tv="$TV" 'index($1, tv) == 1 { print $3 }')"
+TARGET="$("$SDB" devices | awk -v tv="$TV" 'index($1, tv) == 1 && $2 == "device" { print $3 }')"
 [ -n "$TARGET" ] || { echo "the TV at $TV does not answer: is Developer Mode on, with this computer's address?"; exit 1; }
 # A running service keeps the old code even after a reinstall: stop the app first (this app only).
 "$SDB" shell "0 kill $PACKAGE" >/dev/null 2>&1 || true

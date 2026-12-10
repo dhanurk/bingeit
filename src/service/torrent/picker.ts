@@ -32,6 +32,11 @@ export interface PickOptions {
   /** The time now (ms). */
   now?: number;
   stuckAfterMs?: number;
+  /**
+   * How long a block of the `urgent` pieces waits with one peer before a second is asked: 0 by default (at once).
+   * On a slow link asking twice at once can double the bytes of the most important pieces.
+   */
+  urgentWaitMs?: number;
   /** How many pieces not yet started this pick may start (to bound RAM). */
   maxNew?: number;
 }
@@ -84,7 +89,7 @@ export class Picker {
     return started;
   }
 
-  pick(peer: string, { order, peerHas, have, max, urgent = 0, soon = 0, now = 0, stuckAfterMs = 0, maxNew = Infinity }: PickOptions): BlockRequest[] {
+  pick(peer: string, { order, peerHas, have, max, urgent = 0, soon = 0, now = 0, stuckAfterMs = 0, urgentWaitMs = 0, maxNew = Infinity }: PickOptions): BlockRequest[] {
     const out: BlockRequest[] = [];
     let started = 0;
     const take = (piece: number, a: Assembly, block: number) => {
@@ -99,7 +104,7 @@ export class Picker {
     rescue.forEach((piece, i) => {
       const a = this.assemblies.get(piece);
       if (a === undefined || have(piece) || !peerHas(piece)) return;
-      const wait = i < urgent ? 0 : stuckAfterMs;
+      const wait = i < urgent ? urgentWaitMs : stuckAfterMs;
       for (let b = 0; b < a.received.length && out.length < max; b++) {
         const holders = a.holders[b]!;
         const [asked] = [...holders.values()];

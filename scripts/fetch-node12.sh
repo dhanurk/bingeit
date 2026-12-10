@@ -3,7 +3,8 @@
 # built service can be tested on it (npm run check:node12). Checksum verified.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-VERSION=v12.16.3
+# NODE12=v12.4.0 for a TV whose service runs that (a 2021 TV on Tizen 6.0).
+VERSION="${NODE12:-v12.16.3}"
 case "$(uname -s)-$(uname -m)" in
   Darwin-*) PLATFORM=darwin-x64 ;;   # runs under Rosetta on Apple silicon
   Linux-x86_64) PLATFORM=linux-x64 ;;

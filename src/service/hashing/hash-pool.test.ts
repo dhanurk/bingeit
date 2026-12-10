@@ -69,9 +69,19 @@ describe('createHashPool with real worker threads', () => {
 });
 
 describe('createHashPool scheduling and failures', () => {
-  it('rejects a worker count outside 1-16', () => {
-    expect(() => createHashPool({ workers: 0 })).toThrow('workers must be an integer from 1 to 16');
+  it('rejects a worker count outside 0-16', () => {
+    expect(() => createHashPool({ workers: -1 })).toThrow('workers must be an integer from 0 to 16');
+    expect(() => createHashPool({ workers: 17 })).toThrow('workers must be an integer from 0 to 16');
     expect(() => createHashPool({ workers: 2.5 })).toThrow();
+  });
+
+  it('with no workers hashes every piece on the main thread and starts no thread', async () => {
+    let spawned = 0;
+    pool = createHashPool({ workers: 0, spawn: (a) => (spawned++, new FakeWorker(a)) });
+    await expect(pool.verify(piece(1), sha1(piece(1)))).resolves.toBe(true);
+    await expect(pool.verify(piece(2), sha1(piece(1)))).resolves.toBe(false);
+    expect(spawned).toBe(0);
+    expect(pool.stats()).toMatchObject({ workers: 0, verified: 2, inline: 2 });
   });
 
   it('keeps at most two pieces in flight per worker and queues the rest', async () => {

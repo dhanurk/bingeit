@@ -57,11 +57,49 @@ describe('createService', () => {
     expect(res.body).toBe('');
   });
 
-  it('rejects start when the port is taken', async () => {
+  it('rejects start when the port stays taken', async () => {
     service = createService(options);
     const port = await service.start();
-    const second = createService({ ...options, port });
+    const second = createService({ ...options, port, listenRetries: 2, listenRetryMs: 5 });
     await expect(second.start()).rejects.toThrow(/EADDRINUSE/);
+  });
+
+  it('waits for a port an engine still being stopped holds, then takes it', async () => {
+    const old = createService(options);
+    const port = await old.start();
+    service = createService({ ...options, port, listenRetryMs: 20 });
+    const starting = service.start();
+    setTimeout(() => void old.stop(), 60);
+    await expect(starting).resolves.toBe(port);
+    expect((await request(port, 'GET', '/api/health')).status).toBe(200);
+  });
+
+  it('stopped while it waits for the port, gives up: it never takes the port afterwards', async () => {
+    const old = createService(options);
+    const port = await old.start();
+    const late = createService({ ...options, port, listenRetryMs: 20 });
+    const starting = late.start();
+    const settled = starting.catch((error: Error) => error);
+    await new Promise((r) => setTimeout(r, 30));
+    await late.stop(); // the TV stops this instance while the old one still holds the port
+    await old.stop(); // the port is free now
+    expect(String(await settled)).toMatch(/stopped/);
+    await new Promise((r) => setTimeout(r, 60)); // several retry intervals: none may run
+    await expect(request(port, 'GET', '/api/health')).rejects.toThrow(/ECONNREFUSED/);
+  });
+
+  it('waits half a second between tries by default', async () => {
+    service = createService(options);
+    const port = await service.start();
+    const second = createService({ ...options, port, listenRetries: 1 });
+    const started = Date.now();
+    await expect(second.start()).rejects.toThrow(/EADDRINUSE/);
+    expect(Date.now() - started).toBeGreaterThanOrEqual(450);
+  });
+
+  it('does not retry other listen errors', async () => {
+    const bad = createService({ ...options, host: '256.0.0.1' });
+    await expect(bad.start()).rejects.toThrow();
   });
 
   it('stops cleanly, and stopping twice or before starting is harmless', async () => {

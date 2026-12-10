@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { EngineStatus, RaceEntry } from '../../service/engine';
 import type { EngineClient } from '../service-client';
 import { Starting } from './Starting';
+import { isOwnStatus } from './starting-state';
 
 const stats = { peers: 3, discovered: 9, verifiedPieces: 0, badPieces: 0, evictedPieces: 0, downloadedBytes: 0, downloadBps: 2 * 1048576, errors: 0 };
 const status = () => screen.getByTestId('start-status').textContent;
@@ -142,5 +143,63 @@ describe('Starting', () => {
     await vi.advanceTimersByTimeAsync(26_000);
     expect(screen.queryByRole('alert')).toBeNull();
     expect(screen.getByTestId('live').textContent).toBe('1 peer · 2.0 MB/s');
+  });
+});
+
+describe('isOwnStatus', () => {
+  const ready = (id: string): EngineStatus => ({ phase: 'ready', id, stats, files: [], fileIndex: 0, fileLength: 1, bufferedBytes: 1 });
+  it('counts every status when the start named no versions', () => {
+    expect(isOwnStatus(ready('old'), undefined)).toBe(true);
+  });
+
+  it("knows its own versions' statuses from others'", () => {
+    const ids = ['a', 'b'];
+    expect(isOwnStatus({ phase: 'idle' }, ids)).toBe(true);
+    expect(isOwnStatus(ready('b'), ids)).toBe(true);
+    expect(isOwnStatus(ready('old'), ids)).toBe(false);
+    expect(isOwnStatus({ phase: 'racing', id: 'race', candidates: [racer('a')] }, ids)).toBe(true);
+    expect(isOwnStatus({ phase: 'racing', id: 'race', candidates: [racer('old')] }, ids)).toBe(false);
+    expect(isOwnStatus({ phase: 'failed', id: 'race', error: 'Nobody', raced: ['a', 'z'] }, ids)).toBe(true);
+    expect(isOwnStatus({ phase: 'failed', id: 'race', error: 'Nobody', raced: ['old'] }, ids)).toBe(false);
+    // An engine that does not say which versions raced: its failure is taken as this start's.
+    expect(isOwnStatus({ phase: 'failed', id: 'race', error: 'Nobody' }, ids)).toBe(true);
+    expect(isOwnStatus({ phase: 'failed', id: 'old', error: 'gone' }, ids)).toBe(false);
+  });
+});
+
+describe('Starting, while the start request is still being retried', () => {
+  it("waits past an earlier title's ready and failed statuses, then plays its own", async () => {
+    const onReady = vi.fn();
+    const engine = client([
+      { phase: 'ready', id: 'old', name: 'Earlier film', stats, files: [], fileIndex: 0, fileLength: 1, bufferedBytes: 1 },
+      { phase: 'failed', id: 'race', error: 'Nobody is sharing this title right now.', raced: ['older'] },
+      { phase: 'ready', id: 'new', name: 'This film', stats, files: [], fileIndex: 2, fileLength: 1, bufferedBytes: 1 },
+    ]);
+    render(() => <Starting engine={engine} title="This film" ids={['new']} onReady={onReady} onCancel={() => {}} />);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(onReady).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(500);
+    expect(onReady).not.toHaveBeenCalled();
+    expect(document.querySelector('[role="alert"]')).toBeNull();
+    await vi.advanceTimersByTimeAsync(500);
+    expect(onReady).toHaveBeenCalledWith('new', 'This film', 2);
+  });
+});
+
+describe('Starting, resuming', () => {
+  it("counts the minutes ready from the resume point, not the file's first ones", async () => {
+    const onReady = vi.fn();
+    const resumed: EngineStatus = { phase: 'ready', id: 'x', name: 'Film', stats, files: [], fileIndex: 0, fileLength: 1e9, bufferedBytes: 1048576, aheadBytes: 8 * 1048576 };
+    render(() => <Starting engine={client([resumed])} title="Film" resumeAtMs={600_000} onReady={onReady} onCancel={() => {}} />);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(onReady).toHaveBeenCalledWith('x', 'Film', 0);
+  });
+
+  it('from the start, still waits for the first minutes', async () => {
+    const onReady = vi.fn();
+    const fromStart: EngineStatus = { phase: 'ready', id: 'x', name: 'Film', stats, files: [], fileIndex: 0, fileLength: 1e9, bufferedBytes: 1048576, aheadBytes: 8 * 1048576 };
+    render(() => <Starting engine={client([fromStart])} title="Film" onReady={onReady} onCancel={() => {}} />);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(onReady).not.toHaveBeenCalled();
   });
 });

@@ -32,7 +32,7 @@ const smoke = `
 const env = { ...process.env, BINGEIT_DATA: mkdtempSync(join(tmpdir(), 'bingeit-data-')) };
 const out = execFileSync(node, ['-e', smoke], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'], env });
 const health = JSON.parse(out);
-if (health.app !== 'bingeit' || !health.runtime.startsWith('node v12.16.3')) throw new Error(`unexpected health: ${out}`);
+if (health.app !== 'bingeit' || !health.runtime.startsWith(`node ${process.env.NODE12 ?? 'v12.16.3'}`)) throw new Error(`unexpected health: ${out}`);
 console.log(`service bundle ok on ${health.runtime}`);
 
 const download = join(mkdtempSync(join(tmpdir(), 'bingeit-node12-')), 'download.cjs');

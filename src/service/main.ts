@@ -29,8 +29,9 @@ export async function onStart(): Promise<number> {
     trackers: CONFIG.trackers,
     connect: connectTo,
     discover: createDiscovery,
+    memory: CONFIG.memory,
   });
-  const blackbox = openBlackbox(path.join(dataDir, 'blackbox.json'), sampleState.bind(null, engine, hashPool));
+  const blackbox = openBlackbox(path.join(dataDir, 'blackbox.json'), sampleState.bind(null, engine, hashPool), Date.now, CONFIG.blackboxMs);
   const onUncaught = (error: Error) => blackbox.event(`uncaught: ${String(error.stack).slice(0, 600)}`);
   const onRejection = (reason: unknown) => blackbox.event(`unhandled rejection: ${String(reason).slice(0, 600)}`);
   process.on('uncaughtException', onUncaught);

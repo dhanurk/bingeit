@@ -3,6 +3,7 @@ import type { TitleCard } from '../../shared/catalog/catalog';
 
 export { KIND_NAME, badgesFrom, runtimeText } from './describe';
 import { runtimeText } from './describe';
+import { isLite } from '../lite';
 
 /** Rating, year, running time, genres and badges, leaving out what is unknown. */
 export function MetaLine(props: { card: TitleCard; badges?: string[] | undefined; extra?: JSX.Element }) {
@@ -33,6 +34,8 @@ export function Img(props: { src: string | undefined; class?: string; alt?: stri
           class={`fade ${props.class ?? ''}`}
           src={src()}
           alt={props.alt ?? ''}
+          // Lite builds: posters far off screen wait until they come near, and decode off the page's thread.
+          {...(isLite() ? { loading: 'lazy' as const, decoding: 'async' as const } : {})}
           onLoad={(e) => e.currentTarget.classList.add('in')}
           onError={(e) => e.currentTarget.classList.add('broken')}
         />

@@ -103,6 +103,8 @@ describe('engine API', () => {
     await playReady();
     expect((await call('POST', '/api/seek', JSON.stringify({ fraction: 0.5 }))).status).toBe(204);
     expect((json(await call('GET', '/api/status')).stats as { playhead: number }).playhead).toBe(2);
+    expect((await call('POST', '/api/seek', JSON.stringify({ fraction: 0.25, resume: true }))).status).toBe(204); // a resume
+    expect((json(await call('GET', '/api/status')).stats as { playhead: number }).playhead).toBe(1);
     expect((await call('POST', '/api/seek', JSON.stringify({}))).status).toBe(400);
     expect((await call('POST', '/api/seek', '')).status).toBe(400);
     expect((await call('POST', '/api/seek', 'not json')).status).toBe(400);

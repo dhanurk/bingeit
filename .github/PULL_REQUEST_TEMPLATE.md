@@ -10,5 +10,6 @@
 
 - [ ] `npm run typecheck` and `npm test` pass (100% coverage)
 - [ ] `npm run check:node12` passes, if `src/service/` changed
+- [ ] `npm run check:tvs` passes
 - [ ] `CHANGELOG.md` has a line under Unreleased, if a viewer would notice the change
 - [ ] I have read and agree to the [contributor licence agreement](../blob/main/CLA.md)

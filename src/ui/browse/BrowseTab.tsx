@@ -8,6 +8,7 @@ import { SMALL_REACH, createBrowseState } from './browse-state';
 import { Img, KIND_NAME, MetaLine } from './meta';
 import { createPreloader, type Preloader } from './preload';
 import { Tile, type Progress } from './Tile';
+import { isLite } from '../lite';
 
 /** A row of titles: given outright (Continue watching) or loaded when first shown. */
 export interface RowSpec {
@@ -59,6 +60,9 @@ export { GRID_COLUMNS } from './browse-state';
 const pagePreload = createPreloader();
 /** What a title shows widened and at the top: its backdrop, small first, and its logo. */
 const shown = (card: TitleCard) => [smallBackdrop(card.background), card.background, card.logo];
+/** What is decoded ahead for the titles one key away: on a lite build the small backdrop and the logo, not the
+ * full 1920x1080 one (about 8 MB decoded each); it still comes the moment focus lands there (`aimed`). */
+const ahead = (card: TitleCard) => (isLite() ? [smallBackdrop(card.background), card.logo] : shown(card));
 export { PREVIEW_REST_MS, REST_MS } from '../design/motion';
 
 /** Home, Movies, TV and Anime: a fixed top section for the focused title, rows of posters sliding beneath it. */
@@ -77,7 +81,7 @@ export function BrowseTab(props: BrowseTabProps) {
       // The small ones first, fetched only: they are what keeps a tile from opening empty. Then the titles
       // one key away in full, decoded: the next key shows them.
       preload().fetch(inReach(SMALL_REACH).map((card) => smallBackdrop(card.background)));
-      preload().ahead(neighbours().flatMap(shown));
+      preload().ahead(neighbours().flatMap(ahead));
     }),
   );
 

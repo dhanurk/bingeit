@@ -91,6 +91,8 @@ export interface StartingScreen {
   resumeAtMs?: number | undefined;
   /** The version asked for, when there is no race. */
   label?: string | undefined;
+  /** The ids (info hashes) of the versions asked for: other titles' statuses are waited past. */
+  ids?: string[] | undefined;
 }
 
 /**

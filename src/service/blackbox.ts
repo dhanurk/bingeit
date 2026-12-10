@@ -13,7 +13,7 @@ export interface Blackbox {
 const BEATS = 10;
 const EVENTS = 30;
 
-export function openBlackbox(file: string, sample: () => Record<string, unknown>, now: () => number = Date.now): Blackbox {
+export function openBlackbox(file: string, sample: () => Record<string, unknown>, now: () => number = Date.now, everyMs = 1000): Blackbox {
   let previous: unknown;
   try {
     previous = JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -39,7 +39,7 @@ export function openBlackbox(file: string, sample: () => Record<string, unknown>
     if (record.beats.length > BEATS) record.beats.shift();
     write();
   };
-  const timer = setInterval(beat, 1000).unref(); // never what keeps the process alive
+  const timer = setInterval(beat, everyMs).unref(); // never what keeps the process alive
   return {
     previous: () => previous,
     event(message) {

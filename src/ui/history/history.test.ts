@@ -13,6 +13,8 @@ describe('createHistory', () => {
     history.save({ card: card('a'), playKey: 'a', positionMs: 600_000, durationMs: 6_000_000 });
     expect(history.resumeAt('a')).toBe(600_000);
     expect(history.resumeAt('b')).toBe(0);
+    expect(history.durationOf('a')).toBeGreaterThan(0);
+    expect(history.durationOf('never played')).toBe(0);
   });
 
   it('does not offer to resume the first minute or the end credits', () => {

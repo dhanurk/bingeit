@@ -58,6 +58,10 @@ export function createHistory(storage: Storage, now: () => number = Date.now) {
     lastSource(playKey: string): PlayedSource | undefined {
       return entries.find((e) => e.playKey === playKey)?.source;
     },
+    /** How long the film `playKey` is, as last seen playing it; 0 if never played. */
+    durationOf(playKey: string): number {
+      return entries.find((e) => e.playKey === playKey)?.durationMs ?? 0;
+    },
     resumeAt(playKey: string): number {
       const entry = entries.find((e) => e.playKey === playKey);
       return entry && resumable(entry) ? entry.positionMs : 0;

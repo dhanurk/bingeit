@@ -25,6 +25,8 @@ export interface StreamOption {
    * DVO…). Usually seeded on regional trackers few peers reach.
    */
   regional?: boolean;
+  /** The torrent's own trackers, from Torrentio: added to the magnet link, so peers are found sooner. */
+  trackers?: string[];
 }
 
 export interface TorrentioStream {
@@ -32,6 +34,8 @@ export interface TorrentioStream {
   title?: string;
   infoHash?: string;
   fileIdx?: number;
+  /** Where to find peers: "tracker:udp://…" and "dht:<hash>" entries (not on every stream). */
+  sources?: string[];
 }
 
 const HEIGHTS: Record<Exclude<Quality, 'unknown'>, number> = { '2160p': 2160, '1080p': 1080, '720p': 720, '480p': 480 };
@@ -114,6 +118,13 @@ export function parseTorrentioStream(stream: TorrentioStream): StreamOption | un
   } else if (/\b(dubbed|dub|lektor|дубляж)\b/i.test(everything)) {
     option.english = false;
   }
+  const trackers = (stream.sources ?? [])
+    .filter((s) => s.startsWith('tracker:'))
+    .map((s) => s.slice('tracker:'.length))
+    // A tracker on the uploader's own network (retracker.local) answers nobody else.
+    .filter((url) => /^(udp|https?|wss?):\/\//.test(url) && !/\.local([:/]|$)/.test(url))
+    .slice(0, 10);
+  if (trackers.length > 0) option.trackers = trackers;
   if (/[^\u0000-\u024f\s\p{P}\p{S}\p{N}]/u.test(option.release) || /\b\d?x?\s?(mvo|dvo|avo)\b/i.test(option.release)) option.regional = true;
   return option;
 }
