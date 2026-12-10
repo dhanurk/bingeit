@@ -13,6 +13,13 @@ export interface ServiceOptions extends RouteContext {
   devRemote?: boolean;
   /** Served at /api/blackbox: what the previous run recorded before it ended. */
   diagnostics?: () => unknown;
+  /**
+   * While the port is still held, try again this many times (default 120), this far apart (default 500 ms).
+   * Reopening the app can start a new engine while the TV is still stopping the old one in its shared service
+   * process; giving up at once left the screens with no engine (seen on a 2021 TU7000, Tizen 6.0).
+   */
+  listenRetries?: number;
+  listenRetryMs?: number;
 }
 
 export interface Service {
@@ -56,18 +63,34 @@ async function respond(req: http.IncomingMessage, res: http.ServerResponse, cont
 /** The background service: an HTTP server the screens talk to. */
 export function createService(options: ServiceOptions): Service {
   let server: http.Server | undefined;
+  /** The next try for a port still held, while waiting for it: stop() cancels it, and the start fails. */
+  let retry: { timer: ReturnType<typeof setTimeout>; reject: (error: Error) => void } | undefined;
   return {
     start() {
-      const listening = http.createServer((req, res) => void respond(req, res, options));
-      server = listening;
-      return new Promise((resolve, reject) => {
-        listening.once('error', reject);
-        listening.listen(options.port, options.host, () => {
-          resolve((listening.address() as { port: number }).port);
+      const attempt = (left: number): Promise<number> =>
+        new Promise((resolve, reject) => {
+          const listening = http.createServer((req, res) => void respond(req, res, options));
+          server = listening;
+          listening.once('error', (error: NodeJS.ErrnoException) => {
+            if (error.code !== 'EADDRINUSE' || left <= 0) return reject(error);
+            const timer = setTimeout(() => {
+              retry = undefined;
+              attempt(left - 1).then(resolve, reject);
+            }, options.listenRetryMs ?? 500);
+            retry = { timer, reject };
+          });
+          listening.listen(options.port, options.host, () => {
+            resolve((listening.address() as { port: number }).port);
+          });
         });
-      });
+      return attempt(options.listenRetries ?? 120);
     },
     stop() {
+      if (retry) {
+        clearTimeout(retry.timer);
+        retry.reject(new Error('stopped while waiting for the port'));
+        retry = undefined;
+      }
       const closing = server;
       server = undefined;
       return new Promise((resolve) => {

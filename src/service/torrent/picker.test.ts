@@ -52,6 +52,17 @@ describe('Picker', () => {
     expect(picker.pick('b', { order: [0], peerHas: all, have: () => false, max: 2 })).toHaveLength(2);
   });
 
+  it('with urgentWaitMs, asks a second peer for an urgent block only once it has waited that long', () => {
+    const picker = new Picker(layout);
+    picker.pick('slow', { order: [0, 1, 2, 3], peerHas: all, have: () => false, max: 10, now: 0 });
+    const early = { order: [0, 1, 2, 3], peerHas: all, have: () => false, max: 10, urgent: 1, urgentWaitMs: 1000 };
+    expect(picker.pick('fast', { ...early, now: 999 })).toEqual([]);
+    expect(picker.pick('fast', { ...early, now: 1000 })).toEqual([
+      { piece: 0, offset: 0, length: BLOCK_SIZE },
+      { piece: 0, offset: BLOCK_SIZE, length: BLOCK_SIZE },
+    ]);
+  });
+
   it('in the urgent window, asks a second peer for blocks a slow peer still holds', () => {
     const picker = new Picker(layout);
     picker.pick('slow', { order: [0, 1, 2, 3], peerHas: all, have: () => false, max: 10 });

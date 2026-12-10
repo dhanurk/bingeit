@@ -25,6 +25,7 @@ import './styles.css';
 import type { Surface } from '../host/host';
 import type { AskedSearch } from './screens/search-state';
 import type { Startup } from '../shared/startup';
+import { markLite } from './lite';
 
 export function boot(surface?: Surface, startup?: Startup): void {
   // The design's sizes and the unit for this screen, before anything is drawn.
@@ -33,6 +34,7 @@ export function boot(surface?: Surface, startup?: Startup): void {
   const tv = globalThis as { tizen?: TizenApi & TizenInput & { tvaudiocontrol?: TvAudio }; webapis?: { avplay?: AvPlayApi } };
   const deps = browserDeps(tv.tizen);
   registerMediaKeys(tv.tizen);
+  markLite(document.documentElement);
   // On a computer (the desktop app, a browser): a mouse or trackpad, as the remote's keys.
   if (!tv.tizen) startPointer(document, undefined, document.documentElement);
 
@@ -45,7 +47,13 @@ export function boot(surface?: Surface, startup?: Startup): void {
   // the element AVPlay draws in place of put in the page just before it, as the other build's page has it.
   const createPlayer = choosePlayer.bind(null, tv, document);
   if (surface && tv.tizen && !tv.webapis) loadWhenStill(document, WEBAPIS, () => placeAvPlayer(document));
-  const start = () => connect(deps);
+  // Development builds tell the engine's log which web engine this TV has, once the engine is there to hear
+  // it, for scripts/tv-check.mjs to hold against the TV's profile (tvs/).
+  const start = () =>
+    connect(deps).then((connected) => {
+      if (import.meta.env.BINGEIT_DEV) engine.log(`ui started: ${navigator.userAgent}`);
+      return connected;
+    });
   const fetchText = textFetcher(deps.fetch);
   const history = createHistory(window.localStorage);
   const library = createLibrary(window.localStorage);

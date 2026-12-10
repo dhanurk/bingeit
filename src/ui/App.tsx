@@ -11,7 +11,7 @@ import { FilterTab } from './browse/FilterTab';
 import { homeRows } from './browse/rows';
 import type { Progress } from './browse/Tile';
 import type { Person, VersionChoice } from './title/model';
-import { bestRequest, freeRequest, requestFor, versionsOf, type TitleBasics } from './title/requests';
+import { bestRequest, freeRequest, requestFor, versionsOf, type TitleBasics, raceSize } from './title/requests';
 import { PersonPage } from './title/PersonPage';
 import type { PlayRequest } from './title/play';
 import { TitlePage } from './title/TitlePage';
@@ -23,6 +23,7 @@ import type { History, WatchEntry } from './history/history';
 import { episodeOf, progressOf } from './history/progress';
 import type { Library } from './library/library';
 import { ENGINE, type EngineClient } from './service-client';
+import { startFilm, type StartPlan } from './start-film';
 import { Trailers, firstTrailer, type TrailerAvailability } from './trailer/availability';
 import { OnScreen } from './trailer/on-screen';
 import { TrailerFrame } from './trailer/TrailerFrame';
@@ -38,8 +39,16 @@ import { AUTOPLAY_TRAILERS, HOME_PREVIEWS } from './design/motion';
 import type { Startup } from '../shared/startup';
 import { Toast, createToasts } from './shell/Toast';
 
-/** Until the engine measures the real connection: the TV downloaded at up to ~200 Mbps. */
-export const DEFAULT_BANDWIDTH_BPS = 40e6;
+/**
+ * The connection assumed until the engine measures the real one. 40 Mbit/s suits the TV this was built on (it
+ * downloaded at up to ~200 Mbit/s). A build sets its own with BINGEIT_BANDWIDTH_MBPS: 12 on a TV whose downloads
+ * reach a few Mbit/s, so that 1080p races first and a 4K file (often ~15 Mbit/s) only when nothing else exists.
+ */
+export function defaultBandwidthBps(mbps: string | undefined): number {
+  const n = Number(mbps);
+  return mbps && n > 0 ? n * 1e6 : 40e6;
+}
+export const DEFAULT_BANDWIDTH_BPS = defaultBandwidthBps(import.meta.env.BINGEIT_BANDWIDTH_MBPS);
 
 /** The launch screen stays at least this long, then fades out over FADE_MS. It was 1600 ms; with Home
  * ready ~2 s after launch on the TV (2026-11-28), that minimum had become what Home waited for. */
@@ -54,6 +63,7 @@ const TAB_KIND: Partial<Record<TabId, Kind>> = { movies: 'movie', tv: 'series', 
 
 export { badgeTarget } from './browse/describe';
 import { badgeTarget } from './browse/describe';
+import { isLite } from './lite';
 
 type Entry =
   | { kind: 'shell' }
@@ -227,11 +237,18 @@ export function App(props: AppProps) {
 
   /** A focused tile's trailer, muted, from the engine's page. */
   // A preview of the title's first trailer known to play; another (or none) if it fails.
-  const preview = (card: TitleCard, active?: () => boolean) => (
+  const trailerPreview = (card: TitleCard, active?: () => boolean) => (
     <Show when={trailers.usable(card)} keyed>
       {(id) => <TrailerFrame id={id} mode="preview" engine={ENGINE} active={active} />}
     </Show>
   );
+  /**
+   * Trailers that start by themselves when focus rests on a tile. Not on a lite build: loading YouTube's player
+   * on the page's thread was the main cause of multi-second stalls while browsing on a 2021 TU700D (trace,
+   * 2026-12-07: its scripts ~1.1 s and its timers ~1.9 s within 10 s of key presses). The Trailer button still
+   * plays one.
+   */
+  const preview = isLite() ? undefined : trailerPreview;
 
   function tab(id: TabId, onUp: () => void): JSX.Element {
     const open = (card: TitleCard) => push({ kind: 'detail', card });
@@ -277,7 +294,10 @@ export function App(props: AppProps) {
     const last = props.history.lastSource(request.playKey);
     if (!last || !request.candidates) return request;
     const hash = (magnet: string) => /btih:([0-9a-f]+)/i.exec(magnet)?.[1]?.toLowerCase();
-    const others = request.candidates.filter((c) => hash(c.magnet) !== hash(last.magnet));
+    const all = request.candidates.filter((c) => hash(c.magnet) !== hash(last.magnet));
+    // The last played one races first; a set race size counts it in.
+    const size = raceSize();
+    const others = size === undefined ? all : all.slice(0, Math.max(0, size - 1));
     // Its own label, should one saved earlier still carry the words (they were once saved with it, and stacked up).
     const was = ownLabel(last.label ?? '');
     const preferred = { magnet: last.magnet, bitrateBps: 0, height: last.height ?? 0, label: `${LAST_PLAYED}${was ? ` · ${was}` : ''}`, preferred: true, ...(last.fileIndex === undefined ? {} : { fileIndex: last.fileIndex }) };
@@ -295,18 +315,84 @@ export function App(props: AppProps) {
       return;
     }
     show({ kind: 'starting', request });
-    const started = request.candidates ? props.engine.race(request.candidates) : props.engine.play(request.magnet, request.fileIndex);
-    started.catch((error: Error) => replaceTop({ kind: 'problem', message: error.message }));
+    // Up to 3 tries, reconnecting between them; a race that never starts falls back to its best version alone.
+    const best = request.candidates?.[0];
+    const start = beginStart();
+    startFilm({
+      start: () => (request.candidates ? props.engine.race(request.candidates) : props.engine.play(request.magnet, request.fileIndex)),
+      ...(best ? { fallback: () => props.engine.play(best.magnet, best.fileIndex) } : {}),
+      ...startDeps(start),
+    }).then(
+      () => start.started(request),
+      (error: Error) => start.failed(error),
+    );
+  }
+
+  /**
+   * Each start is numbered; going back (stopPlaying) or starting another ends it. An ended start tries nothing
+   * more, hints nothing and shows no problem over whatever screen is up by then; and should its request have
+   * reached the engine after the viewer went back, that download is stopped.
+   */
+  let startCount = 0;
+  let stoppedAt = -1;
+  function beginStart() {
+    const mine = ++startCount;
+    const cancelled = () => mine !== startCount;
+    return {
+      cancelled,
+      started(request: PlayRequest) {
+        if (!cancelled()) return hintStart(request);
+        if (stoppedAt === startCount) void props.engine.stop(); // nothing has started since the viewer went back
+      },
+      failed(error: Error) {
+        if (!cancelled()) replaceTop({ kind: 'problem', message: error.message });
+      },
+    };
+  }
+
+  /**
+   * A resume: tells the engine where the film will start, so it downloads from there (and the starting screen
+   * waits for the minutes there), rather than the file's first minutes and then the jump.
+   */
+  function hintStart(request: PlayRequest): void {
+    const at = startAt(request);
+    const duration = props.history.durationOf(request.playKey);
+    if (at > 0 && duration > 0) props.engine.seekHint(Math.min(1, at / duration), true);
+  }
+
+  /**
+   * The info hashes of the versions a start asks for, for the starting screen to know its own statuses. Only
+   * when every one is a plain 40-character hex hash, as the engine reports them; otherwise none (all statuses
+   * count), so a magnet written another way can never leave the screen waiting forever.
+   */
+  function startIds(request: PlayRequest): string[] | undefined {
+    const magnets = [...(request.candidates ?? []).map((c) => c.magnet), request.magnet];
+    const ids = magnets.map((m) => /btih:([0-9a-f]{40})(?![0-9a-z])/i.exec(m)?.[1]?.toLowerCase());
+    return ids.every((id): id is string => id !== undefined) ? [...new Set(ids)] : undefined;
+  }
+
+  /** What every start shares: reconnecting to the engine, waiting between tries, and the engine's log. */
+  function startDeps(start: { cancelled: () => boolean }): Pick<StartPlan, 'reconnect' | 'sleep' | 'log' | 'cancelled'> {
+    return {
+      reconnect: () => props.connect(),
+      sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+      log: (message) => props.engine.log(message),
+      cancelled: start.cancelled,
+    };
   }
 
   /** The TV stopped the engine mid-film: start it again and resume where it broke. */
   function recover(request: PlayRequest): void {
     document.body.classList.remove('playing');
     replaceTop({ kind: 'starting', request });
+    const start = beginStart();
     props
       .connect()
-      .then(() => props.engine.play(request.magnet, request.fileIndex))
-      .catch((error: Error) => replaceTop({ kind: 'problem', message: error.message }));
+      .then(() => startFilm({ start: () => props.engine.play(request.magnet, request.fileIndex), ...startDeps(start) }))
+      .then(
+        () => start.started(request),
+        (error: Error) => start.failed(error),
+      );
   }
 
   /** What actually plays: after a race, the winning torrent, whose release picks the subtitles and is remembered. */
@@ -369,6 +455,7 @@ export function App(props: AppProps) {
   }
 
   function stopPlaying(): void {
+    stoppedAt = ++startCount; // ends any start still trying (beginStart)
     document.body.classList.remove('playing');
     pop();
     void props.engine.stop(); // harmless for a free copy: nothing is downloading
@@ -466,6 +553,7 @@ export function App(props: AppProps) {
             backdrop: entry.request.card.background,
             resumeAtMs: startAt(entry.request),
             label: entry.request.candidates ? undefined : entry.request.label,
+            ids: startIds(entry.request),
           };
           return <SurfaceScreen screen={startingScreen} surface={props.surface} onStarted={ready} onBack={stopPlaying} />;
         }
@@ -478,6 +566,7 @@ export function App(props: AppProps) {
             backdrop={entry.request.card.background}
             resumeAtMs={startAt(entry.request)}
             label={entry.request.candidates ? undefined : entry.request.label}
+            ids={startIds(entry.request)}
             onReady={ready}
             onCancel={stopPlaying}
           />

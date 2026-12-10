@@ -128,13 +128,16 @@ async function race(req: http.IncomingMessage, res: http.ServerResponse, engine:
 
 async function seekHint(req: http.IncomingMessage, res: http.ServerResponse, engine: Engine): Promise<void> {
   let fraction = NaN;
+  let resume = false;
   try {
-    fraction = Number((JSON.parse(String(await readBody(req))) as { fraction?: unknown }).fraction);
+    const body = JSON.parse(String(await readBody(req))) as { fraction?: unknown; resume?: unknown };
+    fraction = Number(body.fraction);
+    resume = body.resume === true;
   } catch {
     // not JSON (or too large): answered below
   }
   if (!Number.isFinite(fraction)) return send(res, 400, { error: 'fraction is required' });
-  engine.seekHint(fraction);
+  engine.seekHint(fraction, resume);
   send(res, 204);
 }
 

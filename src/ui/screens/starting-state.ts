@@ -21,6 +21,22 @@ export interface StartingStateProps {
   label?: string | undefined;
   /** The torrent that will play (a race may have picked another than asked): its id, name and file. */
   onReady(id: string, release: string | undefined, fileIndex: number): void;
+  /**
+   * The ids (info hashes) of the versions this start asked for. While the start request is still being
+   * retried (start-film.ts), the engine can still report an earlier title, ready or failed: a status about
+   * none of these is waited past, never played or shown. Unset: every status is this start's.
+   */
+  ids?: readonly string[] | undefined;
+  /** Where playback will resume (ms): then the minutes ready from there count, not the file's first ones. */
+  resumeAtMs?: number | undefined;
+}
+
+/** Whether a status is about this start's versions. */
+export function isOwnStatus(s: EngineStatus, ids: readonly string[] | undefined): boolean {
+  if (ids === undefined || s.phase === 'idle') return true;
+  if (s.phase === 'racing') return s.candidates.some((c) => ids.includes(c.id));
+  if (s.id === 'race') return s.raced === undefined || s.raced.some((id) => ids.includes(id));
+  return ids.includes(s.id);
 }
 
 export function createStartingState(props: StartingStateProps) {
@@ -35,7 +51,7 @@ export function createStartingState(props: StartingStateProps) {
   const startedAt = Date.now();
 
   function judge(s: EngineStatus): boolean {
-    if (s.phase === 'idle') return false;
+    if (s.phase === 'idle' || !isOwnStatus(s, props.ids)) return false;
     if (s.phase === 'racing') {
       setRacers(s.candidates);
       const anyone = s.candidates.some((c) => c.metadata || c.peers > 0);
@@ -66,7 +82,8 @@ export function createStartingState(props: StartingStateProps) {
       return true;
     }
     const target = Math.min(PREBUFFER_BYTES, s.fileLength as number);
-    const have = s.bufferedBytes as number;
+    // A resume waits for what is ready from where it resumes (the engine downloads from there, App.hintStart).
+    const have = (props.resumeAtMs ?? 0) > 0 && s.aheadBytes !== undefined ? s.aheadBytes : (s.bufferedBytes as number);
     if (have < target) {
       const won = racers().find((r) => r.id === s.id)?.label ?? props.label;
       setStatus(`Playing ${won ?? 'it'} · downloading the first minutes`);

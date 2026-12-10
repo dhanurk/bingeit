@@ -8,6 +8,7 @@ import { build as esbuild } from 'esbuild';
 import { copyFileSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { build as vite } from 'vite';
 import { withBootSplash } from './boot-splash.mjs';
+import { chromeTarget, chromeVersion, legacyPolyfills, withLowerUnit } from './chrome-target.mjs';
 import { grayPixels } from './png-gray.mjs';
 import { tsModule } from './ts-module.mjs';
 
@@ -32,6 +33,12 @@ await vite({
   define: {
     'import.meta.env.BINGEIT_DEV': JSON.stringify(dev),
     'import.meta.env.BINGEIT_APP': JSON.stringify(app),
+    // The connection assumed until one is measured (src/ui/App.tsx): BINGEIT_BANDWIDTH_MBPS, or the default.
+    'import.meta.env.BINGEIT_BANDWIDTH_MBPS': JSON.stringify(process.env.BINGEIT_BANDWIDTH_MBPS ?? ''),
+    // How many versions race (src/ui/title/requests.ts): BINGEIT_RACE_SIZE, or the usual.
+    'import.meta.env.BINGEIT_RACE_SIZE': JSON.stringify(process.env.BINGEIT_RACE_SIZE ?? ''),
+    // A lighter page on a TV short of memory (src/ui/lite.ts): with BINGEIT_MEMORY=low.
+    'import.meta.env.BINGEIT_LITE': JSON.stringify(process.env.BINGEIT_MEMORY === 'low' ? '1' : ''),
     // The renderer's and Solid's build switches, each as it is at run time when left undefined: the code
     // they turn off (the DOM renderer, compressed textures, the inspector) is then left out of the worker's
     // script, not read and compiled at every start.
@@ -52,7 +59,7 @@ const htmlPath = `${out}/index.html`;
 // The WebGL build enters through its own page.
 if (gl) renameSync(`${out}/gl.html`, htmlPath);
 // Tizen serves its web APIs (AVPlay) from $WEBAPIS; it must load before the app script.
-const webapis = '<script src="$WEBAPIS/webapis/webapis.js"></script>\n    ';
+const webapis = '<script src="$WEBAPIS/webapis/webapis.js"></script>\n    ' + (chromeVersion < 76 ? legacyPolyfills : '');
 writeFileSync(htmlPath, readFileSync(htmlPath, 'utf8').replace(/ type="module" crossorigin/g, ' defer').replace('<script defer', `${webapis}<script defer`));
 // The text atlases in two files, each read by the worker in one request (src/tv/fonts/atlas-pack.ts): Home's
 // faces as it starts, the others once Home is up. Each atlas ready as the worker uses it (atlas-binary.ts):
@@ -92,11 +99,11 @@ if (gl) {
     dev,
     service: `${identity.package}.Engine`,
   };
-  const bundled = await esbuild({ stdin: { contents: `import { bootstrap } from './src/host/bootstrap'; window.bootSurface = bootstrap(window, ${JSON.stringify(files)});`, resolveDir: '.', loader: 'ts' }, bundle: true, write: false, format: 'iife', target: 'chrome85', minify: true, logLevel: 'warning' });
+  const bundled = await esbuild({ stdin: { contents: `import { bootstrap } from './src/host/bootstrap'; window.bootSurface = bootstrap(window, ${JSON.stringify(files)});`, resolveDir: '.', loader: 'ts' }, bundle: true, write: false, format: 'iife', target: chromeTarget, minify: true, logLevel: 'warning' });
   boot = bundled.outputFiles[0].text.trim();
 }
 // The launch screen drawn by the page itself, at its first paint (scripts/boot-splash.mjs).
-writeFileSync(htmlPath, await withBootSplash(readFileSync(htmlPath, 'utf8'), `${out}/assets`, boot));
+writeFileSync(htmlPath, withLowerUnit(await withBootSplash(readFileSync(htmlPath, 'utf8'), `${out}/assets`, boot)));
 
 await esbuild({
   entryPoints: ['src/service/main.ts'],
@@ -107,6 +114,8 @@ await esbuild({
   target: 'node12.16',
   define: {
     'process.env.BINGEIT_VERSION': JSON.stringify(version),
+    // BINGEIT_MEMORY=low: smaller RAM limits for a TV short of memory (src/service/config.ts).
+    'process.env.BINGEIT_MEMORY': JSON.stringify(process.env.BINGEIT_MEMORY ?? 'default'),
     'import.meta.env.BINGEIT_APP': JSON.stringify(app),
     ...(dev ? { 'process.env.BINGEIT_LISTEN': '"0.0.0.0"' } : {}),
   },
@@ -122,4 +131,4 @@ const config = readFileSync('tizen/config.xml', 'utf8')
   .replace(/(<widget [^>]*\bversion=")[^"]*/, `$1${version}`);
 writeFileSync(`${out}/config.xml`, config);
 copyFileSync('tizen/icon.png', `${out}/icon.png`);
-console.log(`built ${out} (${dev ? 'dev' : 'release'}${gl ? ', WebGL screens' : ''}, app "${identity.name}", version ${version})`);
+console.log(`built ${out} (${dev ? 'dev' : 'release'}${gl ? ', WebGL screens' : ''}, ${chromeTarget}, app "${identity.name}", version ${version})`);

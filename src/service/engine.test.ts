@@ -117,7 +117,7 @@ describe('createEngine races versions', () => {
     await e.race([{ source: { magnet: `magnet:?xt=urn:btih:${'a'.repeat(40)}` }, bitrateBps: 1, height: 1080, label: 'x' }]);
     clock = 25_000;
     await until(() => e.status().phase === 'failed');
-    expect(e.status()).toMatchObject({ phase: 'failed', error: 'Nobody is sharing this title right now. Try again later or pick another version.' });
+    expect(e.status()).toMatchObject({ phase: 'failed', error: 'Nobody is sharing this title right now. Try again later or pick another version.', raced: ['a'.repeat(40)] });
     await e.race([{ source: { magnet: `magnet:?xt=urn:btih:${'b'.repeat(40)}` }, bitrateBps: 1, height: 1080, label: 'y' }]);
     expect(e.status().phase).toBe('racing');
     await e.stop();
@@ -132,6 +132,27 @@ describe('createEngine', () => {
     await fs.writeFile(path.join(root, 'old', 'used.json'), JSON.stringify({ lastUsed: 0 }));
     const result = await make().start();
     expect(result.deleted).toEqual(['old']);
+  });
+
+  it('races and plays within the low-memory limits, assembling no more than they allow', async () => {
+    const good = await seeded([{ name: 'good.mkv', data: randomData(4 * PIECE, 41) }]);
+    peerMap = { [good.info.infoHash]: [good.address] };
+    // As memoryProfile('low') sets them, scaled to this test's small pieces.
+    const memory = { trial: { maxPeers: 2, maxPendingBytes: PIECE }, winner: { maxPeers: 4, maxPendingBytes: 2 * PIECE }, assemblyBytes: 2 * PIECE, minPieces: 2, playheadFirst: true, urgentWaitMs: 1000 };
+    const e = make({ memory });
+    await e.race([
+      { source: { torrent: good.torrent }, bitrateBps: 1000, height: 1080, label: '1080p' },
+      { source: { magnet: `magnet:?xt=urn:btih:${'e'.repeat(40)}` }, bitrateBps: 1000, height: 720, label: '720p' },
+    ]);
+    await until(() => (e.status() as { candidates?: Array<{ metadata: boolean }> }).candidates?.[0]?.metadata === true);
+    clock = 10_000;
+    await until(() => e.status().phase === 'ready');
+    await until(() => playing(e).bufferedBytes === 4 * PIECE);
+    expect(playing(e).bufferedBytes).toBe(4 * PIECE);
+    // One torrent on its own gets the playing version's limits too.
+    peers = [good.address];
+    const { id } = await e.play({ torrent: good.torrent, fileIndex: 0 });
+    expect(id).toBe(good.info.infoHash);
   });
 
   it('plays a magnet link: finds peers with the extra trackers, picks the film, streams it', async () => {
@@ -183,14 +204,55 @@ describe('createEngine', () => {
     const t = await seeded([{ name: 'film.mkv', data: randomData(8 * PIECE, 30) }]);
     peers = [t.address];
     const e = make();
-    e.seekHint(0.5); // nothing playing: ignored
+    e.seekHint(0.25, true); // before anything plays: forgotten by the next play
     await e.play({ torrent: t.torrent });
-    e.seekHint(0.5); // not ready yet: ignored
+    e.seekHint(0.5, true); // a resume, not ready yet: remembered, and the download starts there
     await untilReady(e);
+    for (let i = 0; i < 100 && playing(e).stats?.playhead !== 4; i++) await new Promise((r) => setTimeout(r, 10));
+    expect(playing(e).stats?.playhead).toBe(4);
     e.seekHint(0.75);
     expect(playing(e).stats?.playhead).toBe(6);
     e.seekHint(7); // clamped to the end
     expect(playing(e).stats?.playhead).toBe(7);
+  });
+
+  it('a seek in the player moves the download, but is not where the next file of the title starts', async () => {
+    const t = await seeded([
+      { name: 'e1.mkv', data: randomData(4 * PIECE, 31) },
+      { name: 'e2.mkv', data: randomData(4 * PIECE, 32) },
+    ]);
+    peers = [t.address];
+    const e = make();
+    await e.play({ torrent: t.torrent, fileIndex: 0 });
+    await untilReady(e);
+    e.seekHint(0.5); // a seek within episode 1
+    expect(playing(e).stats?.playhead).toBe(2);
+    await e.play({ torrent: t.torrent, fileIndex: 1 }); // episode 2, from its start
+    expect(playing(e).stats?.playhead).toBe(4);
+    e.seekHint(0.5, true); // a resume of episode 2
+    expect(playing(e).stats?.playhead).toBe(6);
+    await e.play({ torrent: t.torrent, fileIndex: 0 }); // back to episode 1: its start, the resume forgotten
+    expect(playing(e).stats?.playhead).toBe(0);
+  });
+
+  it('resuming during a race: every version, and so the winner, starts downloading at the resume point', async () => {
+    const good = await seeded([{ name: 'good.mkv', data: randomData(8 * PIECE, 42) }]);
+    peerMap = { [good.info.infoHash]: [good.address] };
+    const e = make();
+    await e.race([
+      { source: { torrent: good.torrent }, bitrateBps: 1000, height: 1080, label: '1080p' },
+      { source: { magnet: `magnet:?xt=urn:btih:${'f'.repeat(40)}` }, bitrateBps: 1000, height: 720, label: '720p' },
+    ]);
+    await until(() => (e.status() as { candidates?: Array<{ metadata: boolean }> }).candidates?.[0]?.metadata === true);
+    e.seekHint(0.5, true); // the version with metadata moves now; the other would start there once it has it
+    clock = 10_000;
+    await until(() => e.status().phase === 'ready');
+    expect(playing(e).stats?.playhead).toBe(4);
+    // A new race starts from the beginning again unless told otherwise.
+    await e.race([{ source: { torrent: good.torrent }, bitrateBps: 1000, height: 1080, label: '1080p' }]);
+    clock = 20_000;
+    await until(() => e.status().phase === 'ready');
+    expect(playing(e).stats?.playhead).toBe(0);
   });
 
   it('keeps the same title when asked to play it again, and closes the old one for a new title', async () => {
