@@ -5,6 +5,12 @@
 //   GET /remux/stream?src=<url>&t=<seconds>&audio=<n>  -> video/mp4, from that place, with that sound
 import { spawn } from 'node:child_process';
 
+/**
+ * What the converter will open: the engine on this computer (a torrent's stream) and the Internet Archive's
+ * free copies (src/shared/catalog/free.ts). Nothing else: not a file of this computer, not another site.
+ */
+export const convertible = (src) => /^http:\/\/127\.0\.0\.1:\d+\//.test(src) || /^https:\/\/archive\.org\/download\//.test(src);
+
 const COPIED = /^(h264|hevc|av1|vp9)\b/;
 const CHANNELS = { mono: 1, stereo: 2, '5.1': 6, '7.1': 8 };
 
@@ -52,8 +58,7 @@ export function remuxRoutes(ffmpeg) {
     const url = new URL(req.url, 'http://x');
     if (!url.pathname.startsWith('/remux/')) return false;
     const src = url.searchParams.get('src') ?? '';
-    // Only what the engine on this computer serves is ever converted.
-    if (!/^http:\/\/127\.0\.0\.1:\d+\//.test(src)) {
+    if (!convertible(src)) {
       res.writeHead(400).end();
       return true;
     }

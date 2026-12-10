@@ -55,6 +55,8 @@ async function open() {
     });
   });
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  // For testing and recording: no sound.
+  if (process.env.BINGEIT_MUTED) window.webContents.setAudioMuted(true);
   await window.loadURL(running.screens);
 }
 

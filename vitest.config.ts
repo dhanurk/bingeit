@@ -13,7 +13,7 @@ export default defineConfig({
     },
     projects: [
       {
-        test: { name: 'service', include: ['src/service/**/*.test.ts', 'src/shared/**/*.test.ts', 'src/playback/**/*.test.ts'], environment: 'node' },
+        test: { name: 'service', include: ['src/service/**/*.test.ts', 'src/shared/**/*.test.ts', 'src/playback/**/*.test.ts', 'scripts/**/*.test.ts'], environment: 'node' },
       },
       {
         plugins: [solid()],
