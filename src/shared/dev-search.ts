@@ -7,3 +7,5 @@
 export const DEV_SEARCH = 900002;
 /** The most of a laptop search kept. */
 export const DEV_SEARCH_MAX = 100;
+/** Not a key: open this title on the TV, from the titles its Search tab last found (the search page's posters). */
+export const DEV_OPEN = 900003;

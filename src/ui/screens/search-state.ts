@@ -29,6 +29,10 @@ export interface AskedSearch {
 export interface SearchStateProps {
   /** Words typed elsewhere: typed in here, and once found, focus goes to the first title. */
   asked?: (() => AskedSearch | undefined) | undefined;
+  /** A title found here, to open, asked for from elsewhere (a poster tapped on the search page). */
+  askedOpen?: (() => { id: string; n: number } | undefined) | undefined;
+  /** What a search found, as it comes (for the search page on a phone or laptop). */
+  onResults?: ((query: string, found: TitleCard[]) => void) | undefined;
   catalog: Pick<Catalog, 'search' | 'list'>;
   /** Searches made before, newest first (kept on the TV). */
   recent(): string[];
@@ -84,6 +88,7 @@ export function createSearchState(props: SearchStateProps) {
         if (mine !== latest) return;
         setResults(found);
         setSearch('done');
+        props.onResults?.(text, found);
         if (toResults && found.length > 0) {
           setZone('results');
           setResultAt(0);
@@ -133,6 +138,16 @@ export function createSearchState(props: SearchStateProps) {
             setResultAt(0);
           }
         }
+      },
+    ),
+  );
+
+  createEffect(
+    on(
+      () => props.askedOpen?.(),
+      (asked) => {
+        const card = asked && titles().find((t) => t.id === asked.id);
+        if (card) props.onOpen(card);
       },
     ),
   );

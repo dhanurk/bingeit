@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DEV_SEARCH } from '../../shared/dev-search';
-import { DEV_MUTE, muteTv, startDevRemote } from './dev-remote';
+import { DEV_OPEN, DEV_SEARCH } from '../../shared/dev-search';
+import { DEV_MUTE, REPORTED_TITLES, muteTv, reportResults, resultsReporter, startDevRemote } from './dev-remote';
 
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
@@ -44,6 +44,20 @@ describe('startDevRemote commands', () => {
     expect(mute).toHaveBeenCalledTimes(1);
     expect(seen).toEqual([13]);
     stop();
+  });
+
+  it('passes a title to open, chosen on the search page, to the screens', async () => {
+    const get = vi.fn().mockResolvedValueOnce(new Response(`[{"code":${DEV_OPEN},"at":1,"text":"tt1"},{"code":${DEV_OPEN},"at":1}]`)).mockImplementation(() => new Promise(() => {}));
+    const open = vi.fn();
+    const stop = startDevRemote(get, new EventTarget(), { mute: vi.fn(), open });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(open.mock.calls).toEqual([['tt1'], ['']]);
+    stop();
+    const quiet = vi.fn().mockResolvedValueOnce(new Response(`[{"code":${DEV_OPEN},"at":1,"text":"tt1"}]`)).mockImplementation(() => new Promise(() => {}));
+    const none = startDevRemote(quiet, new EventTarget(), { mute: vi.fn() }); // no handler: nothing happens
+    await vi.advanceTimersByTimeAsync(0);
+    expect(quiet).toHaveBeenCalled();
+    none();
   });
 
   it('passes a search typed on the laptop to the screens instead of pressing a key, and ignores one without a handler', async () => {
@@ -108,5 +122,27 @@ describe('muteTv', () => {
     const log: string[] = [];
     muteTv(undefined, (m) => log.push(m));
     expect(log).toEqual(['dev: no audio control here']);
+  });
+});
+
+describe('reporting what Search found, for the search page', () => {
+  it('sends the first 30 titles with what a poster needs, and shrugs off a failure', async () => {
+    const post = vi.fn(() => Promise.reject(new Error('down')));
+    const cards = Array.from({ length: 40 }, (_, i) => ({ id: `t${i}`, kind: 'movie' as const, name: `T${i}`, year: '2020', poster: `p${i}`, description: 'long' }));
+    reportResults(post, 'dune', cards);
+    await Promise.resolve();
+    const [url, init] = post.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe('http://127.0.0.1:8642/api/companion');
+    const body = JSON.parse(String(init.body)) as { query: string; titles: Array<Record<string, unknown>> };
+    expect(body.query).toBe('dune');
+    expect(body.titles).toHaveLength(REPORTED_TITLES);
+    expect(body.titles[0]).toEqual({ id: 't0', kind: 'movie', name: 'T0', year: '2020', poster: 'p0' });
+  });
+
+  it('reports only in a development build', () => {
+    const post = vi.fn(() => Promise.resolve(new Response()));
+    expect(resultsReporter(false, post)).toBeUndefined();
+    resultsReporter(true, post)?.('q', []);
+    expect(post).toHaveBeenCalledTimes(1);
   });
 });

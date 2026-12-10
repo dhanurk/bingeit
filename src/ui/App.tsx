@@ -91,6 +91,11 @@ export interface AppProps {
   bootSplash?: HTMLElement | undefined;
   /** Development builds: words typed on a laptop (scripts/remote.sh search "…"): Search opens with them. */
   askedSearch?: (() => AskedSearch | undefined) | undefined;
+  /** Development builds: a title Search found, to open (a poster tapped on the search page). Numbered with
+   * askedSearch, from one count, so the later of the two is the one asked last. */
+  askedOpen?: (() => { id: string; n: number } | undefined) | undefined;
+  /** Development builds: what a search found, for the search page. */
+  onSearchResults?: ((query: string, found: TitleCard[]) => void) | undefined;
 }
 
 export function App(props: AppProps) {
@@ -153,17 +158,26 @@ export function App(props: AppProps) {
   const replaceTop = (entry: Entry) => setStack((s) => [...s.slice(0, -1), entry]);
   // A search typed on a laptop: back to the tabs, where Search opens with it (Shell), unless a film is starting
   // or playing, which it never interrupts (Search still gets the words, behind it).
-  createEffect(
-    on(
-      () => props.askedSearch?.(),
-      (asked) => {
-        if (!asked) return;
-        const top = stack()[stack().length - 1] as Entry;
-        if (top.kind === 'starting' || top.kind === 'playing') return props.engine.log(`dev: search "${asked.text}" waits behind the film`);
-        setStack([{ kind: 'shell' }]);
-      },
-    ),
-  );
+  /** Back to the tabs for a laptop's or phone's request; false, and logged, while a film starts or plays. */
+  const toTabs = (what: string): boolean => {
+    const top = stack()[stack().length - 1] as Entry;
+    if (top.kind === 'starting' || top.kind === 'playing') {
+      props.engine.log(`dev: ${what} waits behind the film`);
+      return false;
+    }
+    // The same tabs, not new ones: made anew, every tab would start over (Search losing what it just found).
+    setStack((s) => s.slice(0, 1));
+    return true;
+  };
+  createEffect(on(() => props.askedSearch?.(), (asked) => asked && toTabs(`search "${asked.text}"`)));
+  // A title to open: the tabs first, then Search opens it over them (search-state.ts); never over a film.
+  const [openAsked, setOpenAsked] = createSignal<{ id: string; n: number } | undefined>(undefined);
+  createEffect(on(() => props.askedOpen?.(), (asked) => asked && toTabs(`open ${asked.id}`) && setOpenAsked(asked)));
+  /** The tab a laptop or phone asked for last: Search, for a search or a title it found. */
+  const askedTab = () => {
+    const n = Math.max(props.askedSearch?.()?.n ?? 0, props.askedOpen?.()?.n ?? 0);
+    return n > 0 ? { id: 'search' as const, n } : undefined;
+  };
   const [watching, setWatching] = createSignal(props.history.continueWatching());
   // My List and likes change from the title page; Home's personal rows follow.
   const [kept, setKept] = createSignal([...props.library.myList(), ...props.library.likes()]);
@@ -221,7 +235,7 @@ export function App(props: AppProps) {
 
   function tab(id: TabId, onUp: () => void): JSX.Element {
     const open = (card: TitleCard) => push({ kind: 'detail', card });
-    if (id === 'search') return <Search catalog={props.catalog} recent={recent} onSearched={(q) => props.library.addSearch(q)} onOpen={open} onUp={onUp} asked={props.askedSearch} />;
+    if (id === 'search') return <Search catalog={props.catalog} recent={recent} onSearched={(q) => props.library.addSearch(q)} onOpen={open} onUp={onUp} asked={props.askedSearch} askedOpen={openAsked} onResults={props.onSearchResults} />;
     if (id === 'mylist') {
       const listed = () => kept().filter((c) => props.library.inList(c.id));
       const empty = (
@@ -375,7 +389,7 @@ export function App(props: AppProps) {
         // The WebGL build: the worker draws the tabs and their top bar on the canvas under the page, and keeps
         // which tab is selected (and remembers a search that led somewhere). The page draws nothing for them.
         if (props.surface) return <SurfaceScreen screen={{ kind: 'tabs' }} surface={props.surface} onOpen={(card) => push({ kind: 'detail', card })} onResume={resume} onReady={() => setHomeReady(true)} />;
-        return <Shell content={tab} now={props.now} open={() => { const asked = props.askedSearch?.(); return asked && { id: 'search' as const, n: asked.n }; }} />;
+        return <Shell content={tab} now={props.now} open={askedTab} />;
       case 'detail':
         // The WebGL build: the worker draws the title's page; what it asks for is done here.
         if (props.surface) {

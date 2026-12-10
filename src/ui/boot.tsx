@@ -17,7 +17,7 @@ import { choosePlayer, placeAvPlayer, type AvPlayApi } from './player/video-play
 export const WEBAPIS = '$WEBAPIS/webapis/webapis.js';
 import { reportingCatalog, sourceErrorLogger } from './reporting';
 import { longTasksOf, startFrameProbe } from './perf/frame-probe';
-import { muteTv, startDevRemote, type TvAudio } from './remote/dev-remote';
+import { muteTv, resultsReporter, startDevRemote, type TvAudio } from './remote/dev-remote';
 import { registerMediaKeys, type TizenInput } from './remote/keys';
 import { browserDeps, connect, engineClient, jsonFetcher, textFetcher, type TizenApi } from './service-client';
 import './styles.css';
@@ -54,6 +54,10 @@ export function boot(surface?: Surface, startup?: Startup): void {
 
   // Development builds: words typed on a laptop for the Search tab (scripts/remote.sh search "…").
   const [askedSearch, setAskedSearch] = createSignal<AskedSearch | undefined>(undefined);
+  // And a title it found, to open (a poster tapped on the search page): one count for both, the later wins.
+  const [askedOpen, setAskedOpen] = createSignal<{ id: string; n: number } | undefined>(undefined);
+  // And what Search finds goes back to the engine for the search page (development builds).
+  const reportSearches = resultsReporter(!!import.meta.env.BINGEIT_DEV, deps.fetch);
   // Development builds: key presses from a laptop (scripts/remote.sh), and muting the TV while it is tested.
   if (import.meta.env.BINGEIT_DEV) {
     let asks = 0;
@@ -62,6 +66,10 @@ export function boot(surface?: Surface, startup?: Startup): void {
       search: (text) => {
         engine.log(`dev: search "${text}"`);
         setAskedSearch({ text, n: ++asks });
+      },
+      open: (id) => {
+        engine.log(`dev: open ${id}`);
+        setAskedOpen({ id, n: ++asks });
       },
     });
     // How smooth each burst of keys is on the TV: one "perf:" line per burst in the engine's log. Not over the
@@ -79,5 +87,5 @@ export function boot(surface?: Surface, startup?: Startup): void {
   const bootSplash = document.getElementById('boot-splash') ?? undefined;
   // Since when it has been on the screen (the page's first frame, noted by its loader).
   const bootFrame = (window as { bootFrame?: number }).bootFrame;
-  render(() => <App connect={start} engine={engine} catalog={catalog} createPlayer={createPlayer} fetchText={fetchText} history={history} library={library} trailers={trailers} surface={surface} startup={import.meta.env.BINGEIT_DEV ? startup : undefined} splashShownMs={bootFrame === undefined ? 0 : performance.now() - bootFrame} bootSplash={bootSplash} askedSearch={askedSearch} />, document.getElementById('root') as HTMLElement);
+  render(() => <App connect={start} engine={engine} catalog={catalog} createPlayer={createPlayer} fetchText={fetchText} history={history} library={library} trailers={trailers} surface={surface} startup={import.meta.env.BINGEIT_DEV ? startup : undefined} splashShownMs={bootFrame === undefined ? 0 : performance.now() - bootFrame} bootSplash={bootSplash} askedSearch={askedSearch} askedOpen={askedOpen} onSearchResults={reportSearches} />, document.getElementById('root') as HTMLElement);
 }

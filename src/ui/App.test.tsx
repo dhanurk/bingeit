@@ -322,6 +322,34 @@ describe('App', () => {
     expect(document.body.classList.contains('playing')).toBe(true);
   });
 
+  it('opens a title Search found when a phone asks, from any page, but never over a film; and passes on what Search found', async () => {
+    const [asked, setAsked] = createSignal<AskedSearch | undefined>(undefined);
+    const [open, setOpen] = createSignal<{ id: string; n: number } | undefined>(undefined);
+    const c = catalog();
+    c.search = vi.fn(() => Promise.resolve([card]));
+    const found = vi.fn();
+    const e = engine();
+    render(() => <App connect={() => Promise.resolve(health)} engine={e} catalog={c} createPlayer={player} fetchText={fetchText} history={memory()} library={lib()} askedSearch={asked} askedOpen={open} onSearchResults={found} />);
+    await start();
+    setAsked({ text: 'inception', n: 1 });
+    await vi.advanceTimersByTimeAsync(400);
+    expect(found).toHaveBeenCalledWith('inception', [card]);
+    press(BACK); // to the tabs
+    press(39); // to Home: the title is opened from there all the same
+    await tick();
+    setOpen({ id: 'tt1', n: 2 });
+    await tick();
+    expect(visible()?.querySelector('.info .title-text')?.textContent).toBe('Inception');
+    press(OK); // Play
+    await tick();
+    await tick();
+    expect(document.body.classList.contains('playing')).toBe(true);
+    setOpen({ id: 'tt1', n: 3 });
+    await tick();
+    expect(e.log).toHaveBeenCalledWith('dev: open tt1 waits behind the film');
+    expect(document.body.classList.contains('playing')).toBe(true);
+  });
+
   it('goes home → title → playing, and Back steps back through it, stopping the download', async () => {
     const e = engine();
     const p = player();

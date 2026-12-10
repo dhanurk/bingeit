@@ -14,7 +14,7 @@ describe('screens entry point', () => {
     let remote = true;
     // The first poll asks to mute the TV; nothing else answers.
     // The first poll asks to mute the TV and brings a search typed on the laptop; nothing else answers.
-    const fetch = vi.fn((url: string, _init?: RequestInit) => (url.endsWith('/api/remote') && remote ? ((remote = false), Promise.resolve(new Response('[{"code":900001,"at":1},{"code":900002,"at":1,"text":"dune"}]'))) : new Promise(() => {})));
+    const fetch = vi.fn((url: string, _init?: RequestInit) => (url.endsWith('/api/remote') && remote ? ((remote = false), Promise.resolve(new Response('[{"code":900001,"at":1},{"code":900002,"at":1,"text":"dune"},{"code":900003,"at":1,"text":"tt1"}]'))) : new Promise(() => {})));
     vi.stubGlobal('fetch', fetch);
     const setMute = vi.fn();
     vi.stubGlobal('tizen', { tvaudiocontrol: { setMute, isMute: () => true, setVolume: vi.fn(), getVolume: () => 7 } });
@@ -22,6 +22,7 @@ describe('screens entry point', () => {
     expect(fetch.mock.calls.some(([url]) => url.endsWith('/api/remote'))).toBe(true);
     await vi.waitFor(() => expect(setMute).toHaveBeenCalledWith(true));
     await vi.waitFor(() => expect(fetch.mock.calls.some(([u, init]) => u.endsWith('/api/log') && init?.body === 'dev: search "dune"')).toBe(true));
+    await vi.waitFor(() => expect(fetch.mock.calls.some(([u, init]) => u.endsWith('/api/log') && init?.body === 'dev: open tt1')).toBe(true));
     // A key starts the frame probe, which times frames from the browser's own clock.
     const frame = vi.fn();
     vi.stubGlobal('requestAnimationFrame', frame);

@@ -8,7 +8,7 @@ import { createEngine, type Engine } from '../engine';
 import { createHashPool, type HashPool } from '../hashing/hash-pool';
 import { createService, type Service } from '../service';
 import { makeTorrent, randomData, Seeder } from '../torrent/testing/seeder';
-import { DEV_SEARCH } from '../../shared/dev-search';
+import { DEV_OPEN, DEV_SEARCH } from '../../shared/dev-search';
 
 const PIECE = 32768;
 let pool: HashPool;
@@ -166,8 +166,32 @@ describe('engine API', () => {
     expect(page.headers['content-type']).toBe('text/html; charset=utf-8');
     const html = page.body.toString();
     expect(html).toContain('<input id="q" type="search"');
-    expect(html).toContain("fetch('/api/remote', { method: 'POST', body: 'search:' + words })");
+    expect(html).toContain("fetch('/api/remote', { method: 'POST', body })");
+    expect(html).toContain("post('search:' + words)");
     expect((await call('POST', '/search')).status).toBe(404); // the page only
+  });
+
+  it('passes a title to open, chosen on the search page, to the screens among the keys', async () => {
+    expect(json(await call('POST', '/api/remote', 'open: tt0816692 '))).toEqual({ queued: 1 });
+    expect(json(await call('POST', '/api/remote', 'open:'))).toEqual({ queued: 0 });
+    expect(JSON.parse((await call('GET', '/api/remote')).body.toString())).toMatchObject([{ code: DEV_OPEN, text: 'tt0816692' }]);
+    const held = call('GET', '/api/remote'); // a screen waiting hears of it at once
+    await new Promise((r) => setTimeout(r, 20));
+    await call('POST', '/api/remote', 'open:kitsu:1');
+    expect(JSON.parse((await held).body.toString())).toMatchObject([{ code: DEV_OPEN, text: 'kitsu:1' }]);
+  });
+
+  it('takes what the Search tab found from the screens and gives it to search pages, newer ones as they come', async () => {
+    const before = JSON.parse((await call('GET', '/api/companion?hold=0')).body.toString()) as { n: number };
+    const waiting = call('GET', `/api/companion?after=${before.n}&hold=5000`);
+    await new Promise((r) => setTimeout(r, 20));
+    const report = { query: 'dune', titles: [{ id: 'tt1', kind: 'movie', name: 'Dune', poster: 'https://p/1' }] };
+    expect(json(await call('POST', '/api/companion', JSON.stringify(report)))).toEqual({ n: before.n + 1 });
+    expect(JSON.parse((await waiting).body.toString())).toEqual({ n: before.n + 1, ...report });
+    expect(JSON.parse((await call('GET', '/api/companion?after=junk&hold=0')).body.toString())).toMatchObject({ query: 'dune' });
+    expect(JSON.parse((await call('GET', '/api/companion')).body.toString())).toMatchObject({ query: 'dune' }); // newer than none: at once
+    expect((await call('POST', '/api/companion', '{"titles":[]}')).status).toBe(400);
+    expect((await call('POST', '/api/companion', 'x'.repeat(70000))).status).toBe(400);
   });
 
   it('passes a search typed on a laptop to the screens, with its words, among the keys', async () => {

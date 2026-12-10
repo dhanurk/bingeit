@@ -1,7 +1,8 @@
 // Development builds only: replays key presses sent from a laptop
 // (scripts/remote.sh), so the app can be driven and tested on the TV
 // without the physical remote.
-import { DEV_SEARCH } from '../../shared/dev-search';
+import type { TitleCard } from '../../shared/catalog/catalog';
+import { DEV_OPEN, DEV_SEARCH } from '../../shared/dev-search';
 import { ENGINE } from '../service-client';
 
 /** After a failed request (the engine restarting), before asking again. */
@@ -14,6 +15,8 @@ export interface DevCommands {
   mute(): void;
   /** Words typed on the laptop for the Search tab (scripts/remote.sh search "…"). */
   search?(text: string): void;
+  /** A title the Search tab found, to open (a poster tapped on the search page). */
+  open?(id: string): void;
 }
 
 /** The part of Tizen's TV Audio Control API that muting needs (privilege tv.audio). */
@@ -53,6 +56,7 @@ export function startDevRemote(get: (url: string) => Promise<Response>, target: 
       for (const { code, at, text } of keys) {
         if (code === DEV_MUTE) commands.mute();
         else if (code === DEV_SEARCH) commands.search?.(text ?? '');
+        else if (code === DEV_OPEN) commands.open?.(text ?? '');
         else {
           target.dispatchEvent(Object.assign(new KeyboardEvent('keydown', { keyCode: code, bubbles: true, cancelable: true }), { pressed: at }));
           // Each is a press of its own, released at once: the same key twice is not a key held (remote/keys.ts).
@@ -68,4 +72,18 @@ export function startDevRemote(get: (url: string) => Promise<Response>, target: 
   return () => {
     stopped = true;
   };
+}
+
+/** The most titles of one search sent to the search page. */
+export const REPORTED_TITLES = 30;
+
+/** In a development build, what reports the Search tab's results to the engine; nothing in a release build. */
+export function resultsReporter(dev: boolean, post: (url: string, init: RequestInit) => Promise<Response>): ((query: string, cards: TitleCard[]) => void) | undefined {
+  return dev ? (query, cards) => reportResults(post, query, cards) : undefined;
+}
+
+/** Tells the engine what the Search tab found, for the search page on a phone or laptop to show (best effort). */
+export function reportResults(post: (url: string, init: RequestInit) => Promise<Response>, query: string, cards: TitleCard[]): void {
+  const titles = cards.slice(0, REPORTED_TITLES).map(({ id, kind, name, year, poster }) => ({ id, kind, name, year, poster }));
+  post(`${ENGINE}/api/companion`, { method: 'POST', body: JSON.stringify({ query, titles }) }).catch(() => {});
 }

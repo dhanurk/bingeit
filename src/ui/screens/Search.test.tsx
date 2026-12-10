@@ -22,13 +22,14 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-function mount(search = vi.fn((_q: string) => Promise.resolve<TitleCard[]>([])), recent: string[] = [], asked?: () => AskedSearch | undefined) {
+function mount(search = vi.fn((_q: string) => Promise.resolve<TitleCard[]>([])), recent: string[] = [], asked?: () => AskedSearch | undefined, askedOpen?: () => { id: string; n: number } | undefined) {
   const onOpen = vi.fn();
   const onUp = vi.fn();
   const onSearched = vi.fn();
+  const onResults = vi.fn();
   const [list] = createSignal(recent);
-  render(() => <Search catalog={{ search, list: vi.fn(lists) }} recent={list} onSearched={onSearched} onOpen={onOpen} onUp={onUp} asked={asked} />);
-  return { search, onOpen, onUp, onSearched };
+  render(() => <Search catalog={{ search, list: vi.fn(lists) }} recent={list} onSearched={onSearched} onOpen={onOpen} onUp={onUp} asked={asked} askedOpen={askedOpen} onResults={onResults} />);
+  return { search, onOpen, onUp, onSearched, onResults };
 }
 
 describe('Search', () => {
@@ -65,6 +66,19 @@ describe('Search', () => {
     setAsked({ text: 'blade', n: 5 });
     await vi.advanceTimersByTimeAsync(400);
     expect(focusedResult()).toBe(0);
+  });
+
+  it('tells what each search found, and opens a title it found when asked from elsewhere (a poster on a phone)', async () => {
+    const [asked, setAsked] = createSignal<AskedSearch | undefined>(undefined);
+    const [open, setOpen] = createSignal<{ id: string; n: number } | undefined>(undefined);
+    const { onResults, onOpen } = mount(vi.fn((q: string) => Promise.resolve([card(`${q}1`), card(`${q}2`)])), [], asked, open);
+    setAsked({ text: 'dune', n: 1 });
+    await vi.advanceTimersByTimeAsync(400);
+    expect(onResults).toHaveBeenCalledWith('dune', [card('dune1'), card('dune2')]);
+    setOpen({ id: 'dune2', n: 2 });
+    expect(onOpen).toHaveBeenCalledWith(card('dune2'));
+    setOpen({ id: 'gone', n: 3 }); // not among the titles shown (a newer search replaced them): nothing opens
+    expect(onOpen).toHaveBeenCalledTimes(1);
   });
 
   it('types on six columns of keys and searches after a pause', async () => {

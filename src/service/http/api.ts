@@ -2,7 +2,8 @@
 import type http from 'http';
 import { pipeline } from 'stream';
 import type { Engine } from '../engine';
-import { DEV_SEARCH, DEV_SEARCH_MAX } from '../../shared/dev-search';
+import { DEV_OPEN, DEV_SEARCH, DEV_SEARCH_MAX } from '../../shared/dev-search';
+import { createCompanion, parseReport } from './companion';
 import { parseRange } from './range';
 import { SEARCH_PAGE } from './search-page';
 
@@ -19,6 +20,8 @@ const remoteKeys: Array<{ code: number; at: number; text?: string }> = [];
 let waiter: { res: http.ServerResponse; timer: ReturnType<typeof setTimeout> } | undefined;
 /** How long a request for keys is held when none are waiting; the screens ask again straight away. */
 const HOLD_MS = 20000;
+/** Development builds: the titles the Search tab last found, for the search page. */
+const companion = createCompanion(HOLD_MS);
 
 // Every extension pickVideoFile can choose (metadata.ts).
 const TYPES: Record<string, string> = {
@@ -148,6 +151,13 @@ async function pressKeys(req: http.IncomingMessage, res: http.ServerResponse): P
   const at = Date.now();
   // "search:<words>" (scripts/remote.sh, the search page) or a form's search=<words> (an Apple Shortcut, for
   // Siri): words for the Search tab, not keys.
+  // "open:<id>": open a title the Search tab found (a poster tapped on the search page).
+  if (text?.startsWith('open:')) {
+    const id = text.slice('open:'.length).trim().slice(0, DEV_SEARCH_MAX);
+    if (id) remoteKeys.push({ code: DEV_OPEN, at, text: id });
+    if (waiter && remoteKeys.length > 0) answerWaiter();
+    return send(res, 200, { queued: id ? 1 : 0 });
+  }
   const asked = text?.startsWith('search:') ? text.slice('search:'.length) : text?.startsWith('search=') ? new URLSearchParams(text).get('search') : undefined;
   if (typeof asked === 'string') {
     const words = asked.trim().slice(0, DEV_SEARCH_MAX);
@@ -187,6 +197,19 @@ export async function handleEngineRoute(req: http.IncomingMessage, res: http.Ser
   if (options.devRemote && path === '/api/remote') {
     if (method === 'POST') await pressKeys(req, res);
     else takeKeys(req, res);
+    return true;
+  }
+  // The titles the Search tab last found, reported by the screens and asked for by the search page (companion.ts).
+  if (options.devRemote && path === '/api/companion') {
+    if (method === 'POST') {
+      const body = await readBody(req);
+      const report = body === undefined ? undefined : parseReport(body);
+      if (report === undefined) send(res, 400, { error: 'expected {query, titles}' });
+      else send(res, 200, { n: companion.report(report.query, report.titles).n });
+    } else {
+      const params = new URL(String(req.url), 'http://x').searchParams;
+      companion.next(Number(params.get('after')) || 0, Number(params.get('hold') ?? HOLD_MS), (results) => send(res, 200, results));
+    }
     return true;
   }
   // A page to search from a phone or laptop on the network (search-page.ts).
