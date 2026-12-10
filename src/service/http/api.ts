@@ -4,6 +4,7 @@ import { pipeline } from 'stream';
 import type { Engine } from '../engine';
 import { DEV_SEARCH, DEV_SEARCH_MAX } from '../../shared/dev-search';
 import { parseRange } from './range';
+import { SEARCH_PAGE } from './search-page';
 
 const MAX_BODY = 65536;
 /** What the screens reported, newest last: lets a developer see the TV's player from a laptop. */
@@ -145,9 +146,11 @@ async function log(req: http.IncomingMessage, res: http.ServerResponse): Promise
 async function pressKeys(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
   const text = await readBody(req);
   const at = Date.now();
-  // "search:<words>": words for the Search tab (scripts/remote.sh search "…"), not keys.
-  if (text?.startsWith('search:')) {
-    const words = text.slice('search:'.length).trim().slice(0, DEV_SEARCH_MAX);
+  // "search:<words>" (scripts/remote.sh, the search page) or a form's search=<words> (an Apple Shortcut, for
+  // Siri): words for the Search tab, not keys.
+  const asked = text?.startsWith('search:') ? text.slice('search:'.length) : text?.startsWith('search=') ? new URLSearchParams(text).get('search') : undefined;
+  if (typeof asked === 'string') {
+    const words = asked.trim().slice(0, DEV_SEARCH_MAX);
     if (words) remoteKeys.push({ code: DEV_SEARCH, at, text: words });
     if (waiter && remoteKeys.length > 0) answerWaiter();
     return send(res, 200, { queued: words ? 1 : 0 });
@@ -184,6 +187,13 @@ export async function handleEngineRoute(req: http.IncomingMessage, res: http.Ser
   if (options.devRemote && path === '/api/remote') {
     if (method === 'POST') await pressKeys(req, res);
     else takeKeys(req, res);
+    return true;
+  }
+  // A page to search from a phone or laptop on the network (search-page.ts).
+  if (options.devRemote && method === 'GET' && path === '/search') {
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-store');
+    res.end(SEARCH_PAGE);
     return true;
   }
   if (method === 'GET' && path === '/api/status') send(res, 200, engine.status());

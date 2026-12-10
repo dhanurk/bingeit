@@ -160,14 +160,27 @@ describe('engine API', () => {
     expect(json(await call('POST', '/api/remote', 'x'.repeat(70000)))).toEqual({ queued: 0 });
   });
 
+  it('serves a page to search from a phone or laptop, which sends its words as a laptop search', async () => {
+    const page = await call('GET', '/search');
+    expect(page.status).toBe(200);
+    expect(page.headers['content-type']).toBe('text/html; charset=utf-8');
+    const html = page.body.toString();
+    expect(html).toContain('<input id="q" type="search"');
+    expect(html).toContain("fetch('/api/remote', { method: 'POST', body: 'search:' + words })");
+    expect((await call('POST', '/search')).status).toBe(404); // the page only
+  });
+
   it('passes a search typed on a laptop to the screens, with its words, among the keys', async () => {
     expect(json(await call('POST', '/api/remote', 'search:  Dune Part Two  '))).toEqual({ queued: 1 });
     expect(json(await call('POST', '/api/remote', 'search:   '))).toEqual({ queued: 0 }); // no words: nothing
     expect(json(await call('POST', '/api/remote', `search:${'a'.repeat(300)}`))).toEqual({ queued: 1 });
+    // A form, as an Apple Shortcut sends it (for Siri).
+    expect(json(await call('POST', '/api/remote', 'search=the+matrix%20reloaded', { 'Content-Type': 'application/x-www-form-urlencoded' }))).toEqual({ queued: 1 });
     const keys = JSON.parse((await call('GET', '/api/remote')).body.toString()) as Array<{ code: number; text?: string }>;
     expect(keys.map((k) => [k.code, k.text?.length === 100 ? 'a x 100' : k.text])).toEqual([
       [DEV_SEARCH, 'Dune Part Two'],
       [DEV_SEARCH, 'a x 100'],
+      [DEV_SEARCH, 'the matrix reloaded'],
     ]);
     // A screen waiting for keys hears of it at once.
     const held = call('GET', '/api/remote');
