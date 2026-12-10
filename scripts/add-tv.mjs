@@ -21,7 +21,10 @@ const res = await fetch(`http://${address}:8001/api/v2/`, { signal: AbortSignal.
   throw new Error(`the TV at ${address} does not answer (${error.message}): is it on, and is this a Samsung TV?`);
 });
 if (!res.ok) throw new Error(`the TV at ${address} answered HTTP ${res.status}: is this a Samsung TV?`);
-const { device } = await res.json();
+const answer = (await res.json()).device;
+// What the TV says is written into a profile that scripts/app.sh runs as shell: keep its names to one line of plain text.
+const plain = (value) => String(value ?? '').replace(/[^\x20-\x7e]/g, ' ').trim();
+const device = { ...answer, name: plain(answer.name), modelName: plain(answer.modelName) };
 const year = /^(\d{2})_/.test(device.model) ? 2000 + Number(device.model.slice(0, 2)) : undefined;
 console.log(`${device.name}: ${device.modelName}, ${year ?? 'year unknown'}, ${device.resolution}, ${device.networkType}, ${device.OS}`);
 
@@ -39,7 +42,7 @@ const nextSteps = (model) => {
   console.log('\nNext:');
   if (!use) console.log(`  - in .env.local: TV=${address} and TV_MODEL=${model} (or run this again with --use)`);
   if (device.developerMode !== '1' || !mine.includes(device.developerIP)) {
-    console.log(`  - on the TV: Developer Mode on with Host PC IP ${mine[0] ?? '(this computer)'}, then restart the TV (.claude/arch/this-tv.md)`);
+    console.log(`  - on the TV: Developer Mode on with Host PC IP ${mine[0] ?? '(this computer)'}, then restart the TV (README: Install it on your TV, step 3)`);
   }
   console.log('  - npm run check:tv: installs on the TV and checks it there, and writes tvs/reports/');
 };

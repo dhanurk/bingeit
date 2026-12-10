@@ -73,7 +73,7 @@ if (profile.year && year) note(profile.year === year || 'note', 'profile is for 
 const mine = Object.values(networkInterfaces()).flat().filter((i) => i && i.family === 'IPv4' && !i.internal).map((i) => i.address);
 const devOk = device.developerMode === '1' && mine.includes(device.developerIP);
 note(devOk, 'Developer Mode on, pointed at this computer',
-  devOk ? 'yes' : device.developerMode !== '1' ? 'off: Apps, then 1 2 3 4 5 (or see .claude/arch/this-tv.md), then restart the TV' : 'on, but for another computer: set Host PC IP to this one, then restart the TV');
+  devOk ? 'yes' : device.developerMode !== '1' ? 'off: Apps, then 1 2 3 4 5 (or README: Install it on your TV, step 3), then restart the TV' : 'on, but for another computer: set Host PC IP to this one, then restart the TV');
 if (!devOk) finish();
 
 // 2. The build for its profile.
