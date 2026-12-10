@@ -1,4 +1,5 @@
 {
   "tv": { "package": "BingeItApp", "name": "BingeIt", "widget": "http://bingeit.app/tv", "servicePort": 8642, "peerPort": 6881, "gl": false },
-  "tv-gl": { "package": "BingeItWGL", "name": "BingeIt WebGL", "widget": "http://bingeit.app/tv-webgl", "servicePort": 8643, "peerPort": 6882, "gl": true }
+  "tv-gl": { "package": "BingeItWGL", "name": "BingeIt WebGL", "widget": "http://bingeit.app/tv-webgl", "servicePort": 8643, "peerPort": 6882, "gl": true },
+  "desktop": { "package": "BingeItDsk", "name": "BingeIt Desktop", "widget": "http://bingeit.app/desktop", "servicePort": 8644, "peerPort": 6883, "gl": false }
 }

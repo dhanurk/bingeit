@@ -3,11 +3,20 @@
 [![CI](https://github.com/dhanurk/bingeit/actions/workflows/ci.yml/badge.svg)](https://github.com/dhanurk/bingeit/actions/workflows/ci.yml)
 [![Licence: PolyForm Noncommercial 1.0.0](https://img.shields.io/badge/licence-PolyForm%20Noncommercial%201.0.0-blue)](LICENSE)
 
-A streaming app for Samsung Tizen TVs. Browse films, series and anime with the TV's remote and play them
-on the TV itself. Everything runs on the TV: there is no server, no account and nothing to pay for.
+A streaming app for Samsung Tizen TVs, and for a Mac. Browse films, series and anime with the TV's remote
+(or a mouse and keyboard) and play them on the device itself. Everything runs on the device: there is no
+server, no account and nothing to pay for.
 
-> **Status: early development (0.x).** Both apps have known issues and are being worked on. So far they
+![BingeIt: Home, a title page, its trailer, choosing a version, a torrent starting and playing, skipping ahead, pausing and choosing subtitles](docs/media/flow.gif)
+
+<sub>The flow, from the desktop build at TV proportions (the screens are the same code as the TV's): Home, a title
+page, its trailer, choosing a version, the film connecting to its sharers and playing, skipped ahead and
+paused, with the audio and subtitles panel. Waits are shortened. The posters, trailers and film belong to their
+owners.</sub>
+
+> **Status: early development (0.x).** All three apps have known issues and are being worked on. The TV apps
 > have been built and tested on one TV only, a 2022 Samsung QN90B (Tizen 6.5); other models are untested.
+> The desktop app has been tried on one Mac only.
 
 ## What it does
 
@@ -21,18 +30,19 @@ on the TV itself. Everything runs on the TV: there is no server, no account and 
 - **A bounded footprint:** the cache cleans itself by age and size, memory and flash use are capped, and
   the app never needs root or changed firmware.
 
-## Two apps
+## Three apps
 
-The same code builds two apps. They install side by side, each with its own name, storage and settings.
+The same code builds three apps. The two TV apps install side by side, each with its own name, storage and
+settings.
 
-| App | On the TV | Screens |
+| App | Runs on | Screens |
 |---|---|---|
-| `tv` | BingeIt | Web pages (HTML and CSS). |
-| `tv-gl` | BingeIt WebGL | Drawn with WebGL from a worker thread, aiming for smoother motion. |
+| `tv` | A Samsung TV: "BingeIt" | Web pages (HTML and CSS). |
+| `tv-gl` | A Samsung TV: "BingeIt WebGL" | Drawn with WebGL from a worker thread, aiming for smoother motion. |
+| `desktop` | A Mac (Windows and Linux are untried) | The `tv` screens in an Electron window, filling any window shape. |
 
-Both are under development.
-
-Why there are two, and how the WebGL one is built: [`docs/tv-rendering.md`](docs/tv-rendering.md).
+All three are under development. Why there are two TV apps, and how the WebGL one is built:
+[`docs/tv-rendering.md`](docs/tv-rendering.md). How the desktop app works: [`docs/desktop.md`](docs/desktop.md).
 
 ## Install it on your TV
 
@@ -63,6 +73,26 @@ the first time.
 
 The app appears in the TV's app list and opens by itself after the install.
 
+## Run it on your Mac
+
+You need [Node.js 26](https://nodejs.org/). No TV, Tizen Studio or certificate.
+
+```sh
+git clone https://github.com/dhanurk/bingeit.git
+cd bingeit
+npm install
+npm run desktop         # builds and opens it in a window
+npm run desktop:pack    # a Mac app, dist/desktop/mac-arm64/BingeIt.app
+```
+
+Drive it with the mouse or trackpad (a click on a title chooses it, the next opens it; the wheel moves
+through rows; right-click goes back) or with the keyboard (arrows, Enter, Esc, Space). Files a browser cannot
+play are converted as they play, with ffmpeg, which comes with the app.
+
+Known limits: the app is not signed, so macOS asks you to right-click it and choose Open the first time;
+sound is converted to stereo; there are no hover effects yet. Other known problems are listed as
+[issues](https://github.com/dhanurk/bingeit/issues).
+
 ## Development
 
 ```sh
@@ -72,6 +102,7 @@ npm run check:node12   # builds, then runs the engine on the TV's own runtime, N
 npm run local:gl       # the WebGL app in a desktop browser, at http://127.0.0.1:5180
 npm run local          # the web-page app, the same way
 npm run dev:tv-gl      # a development build onto the TV
+npm run desktop        # the desktop app in a window
 ```
 
 A development build can be driven and read from the computer: `scripts/remote.sh down down ok` presses
@@ -91,6 +122,7 @@ keys, and the engine answers on the network with its log and status. A release b
 
 ### Documents
 
+- [`docs/desktop.md`](docs/desktop.md): the desktop app: how it is built and what it can do.
 - [`docs/tv-runtime.md`](docs/tv-runtime.md): what the TV can and cannot do, measured.
 - [`docs/tv-rendering.md`](docs/tv-rendering.md): drawing the screens with WebGL from a worker.
 - [`docs/loading.md`](docs/loading.md): loading that never costs a frame.
@@ -115,3 +147,5 @@ are responsible for how you use it.
 [PolyForm Noncommercial 1.0.0](LICENSE): you may use, change and share BingeIt for any noncommercial
 purpose. Commercial use is not allowed. The bundled fonts and the libraries have their own licences:
 [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md).
+
+This product uses the TMDB API but is not endorsed or certified by TMDB.

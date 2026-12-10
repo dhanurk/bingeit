@@ -1,5 +1,5 @@
 // Which installed app a build is. Two apps can sit side by side on the TV: `tv` (screens as web pages) and
-// `tv-gl` (screens drawn with WebGL). Each needs its own Tizen package, name, engine port and peer port, and
+// `tv-gl` (screens drawn with WebGL); and `desktop` is the app for a computer (scripts/desktop). Each needs its own Tizen package, name, engine port and peer port, and
 // with its own package comes its own storage and cache folder. scripts/build.mjs --app picks one.
 import apps from './apps.json';
 

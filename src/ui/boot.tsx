@@ -9,6 +9,7 @@ import { createLibrary } from './library/library';
 import { createTrailerAvailability } from './trailer/availability';
 import { applyDesign } from './design/tokens';
 import { loadWhenStill } from './later-script';
+import { startPointer } from './remote/pointer';
 import { choosePlayer, placeAvPlayer, type AvPlayApi } from './player/video-player';
 
 /** Samsung's web APIs (AVPlay among them), from the TV's own files. */
@@ -30,6 +31,8 @@ export function boot(surface?: Surface, startup?: Startup): void {
   const tv = globalThis as { tizen?: TizenApi & TizenInput & { tvaudiocontrol?: TvAudio }; webapis?: { avplay?: AvPlayApi } };
   const deps = browserDeps(tv.tizen);
   registerMediaKeys(tv.tizen);
+  // On a computer (the desktop app, a browser): a mouse or trackpad, as the remote's keys.
+  if (!tv.tizen) startPointer(document, undefined, document.documentElement);
 
   const engine = engineClient(deps);
   // Nobody can open developer tools on the TV: send script errors to the engine's log.

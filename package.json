@@ -15,7 +15,9 @@
     "install:tv-gl": "bash scripts/install.sh tv-gl",
     "dev:tv": "bash scripts/install.sh tv --dev",
     "dev:tv-gl": "bash scripts/install.sh tv-gl --dev",
-    "release": "bash scripts/release.sh"
+    "release": "bash scripts/release.sh",
+    "desktop": "node scripts/build.mjs --app desktop && electron scripts/desktop/main.mjs",
+    "desktop:pack": "node scripts/build.mjs --app desktop && electron-builder --mac"
   },
   "devDependencies": {
     "@solidjs/testing-library": "^0.8.10",
@@ -23,7 +25,10 @@
     "@vitest/coverage-v8": "^5.1.2",
     "acorn": "^8.19.0",
     "create-torrent": "^5.0.9",
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0",
     "esbuild": "^0.28.2",
+    "ffmpeg-static": "^5.3.0",
     "jsdom": "^26.1.0",
     "typescript": "^7.0.2",
     "vite": "^8.4.0",
@@ -41,5 +46,38 @@
     "torrent-discovery": "^9.4.15",
     "ut_metadata": "^3.5.2",
     "ut_pex": "^3.0.2"
+  },
+  "main": "scripts/desktop/main.mjs",
+  "build": {
+    "appId": "app.bingeit.desktop",
+    "productName": "BingeIt",
+    "directories": {
+      "output": "dist/desktop"
+    },
+    "files": [
+      "dist/app/**",
+      "scripts/desktop/**",
+      "scripts/serve-app.mjs",
+      "package.json",
+      "!node_modules"
+    ],
+    "extraResources": [
+      {
+        "from": "node_modules/ffmpeg-static/ffmpeg",
+        "to": "ffmpeg"
+      },
+      {
+        "from": "node_modules/ffmpeg-static/ffmpeg.LICENSE",
+        "to": "ffmpeg.LICENSE"
+      }
+    ],
+    "mac": {
+      "target": [
+        "dir"
+      ],
+      "category": "public.app-category.entertainment",
+      "identity": null,
+      "icon": "tizen/icon.png"
+    }
   }
 }

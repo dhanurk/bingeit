@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
-import { HIDE_BEFORE_END_S, SOUND_FALLBACK_MS, TRAILER_PAGE, runTrailerPage } from './trailer-page';
+import { HIDE_BEFORE_END_S, SOUND_FALLBACK_MS, TRAILER_PAGE, runTrailerPage, trailerPage } from './trailer-page';
 
-function fakeBrowser(search: string) {
+function fakeBrowser(search: string, quietMs?: number) {
   const posted: Array<Record<string, unknown>> = [];
   const listeners: Array<(e: { data: unknown }) => void> = [];
   const appended: Array<{ src: string }> = [];
@@ -23,7 +23,8 @@ function fakeBrowser(search: string) {
     },
   };
   const doc = { createElement: () => ({ src: '' }), head: { appendChild: (s: { src: string }) => appended.push(s) } };
-  runTrailerPage(win, doc, HIDE_BEFORE_END_S, SOUND_FALLBACK_MS);
+  if (quietMs === undefined) runTrailerPage(win, doc, HIDE_BEFORE_END_S, SOUND_FALLBACK_MS);
+  else runTrailerPage(win, doc, HIDE_BEFORE_END_S, SOUND_FALLBACK_MS, quietMs);
   return {
     posted, player, appended, win,
     ready: () => (win.onYouTubeIframeAPIReady as () => void)(),
@@ -31,6 +32,45 @@ function fakeBrowser(search: string) {
     send: (data: unknown) => listeners.forEach((f) => f({ data })),
   };
 }
+
+describe('trailer page, where a trailer is shown late (the desktop app)', () => {
+  it('keeps a video silent until that long after it plays, each time it plays', () => {
+    vi.useFakeTimers();
+    const b = fakeBrowser('?v=yt1', 4400);
+    b.ready();
+    b.config().events.onReady?.({ target: b.player });
+    expect(b.player.mute).toHaveBeenCalledTimes(1); // before it starts
+    b.config().events.onStateChange?.({ data: 3 });
+    b.config().events.onStateChange?.({ data: 1 });
+    vi.advanceTimersByTime(4399);
+    expect(b.player.unMute).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(b.player.unMute).toHaveBeenCalledTimes(1);
+    // Played again (a loop, a resume): silent again, the earlier wait dropped.
+    b.config().events.onStateChange?.({ data: 1 });
+    vi.advanceTimersByTime(1000);
+    b.config().events.onStateChange?.({ data: 1 });
+    vi.advanceTimersByTime(4399);
+    expect(b.player.unMute).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(1);
+    expect(b.player.unMute).toHaveBeenCalledTimes(2);
+    vi.useRealTimers();
+  });
+
+  it('is silent as the kept player loads a video, and stays so where sound was refused', () => {
+    vi.useFakeTimers();
+    const b = fakeBrowser('?mode=kept', 4400);
+    b.ready();
+    b.player.getPlayerState.mockReturnValue(-1); // refused: not playing
+    b.send({ target: 'bingeit-trailer', cmd: 'load', id: 'yt2' });
+    expect(b.player.mute).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(SOUND_FALLBACK_MS); // muted for want of sound
+    b.config().events.onStateChange?.({ data: 1 });
+    vi.advanceTimersByTime(4400);
+    expect(b.player.unMute).not.toHaveBeenCalled();
+    vi.useRealTimers();
+  });
+});
 
 describe('trailer page', () => {
   it('loads YouTube\'s API and embeds a preview with sound, looping', () => {
@@ -171,6 +211,7 @@ describe('trailer page', () => {
   it('is a complete page carrying its own script', () => {
     expect(TRAILER_PAGE).toContain('<div id="player"></div>');
     expect(TRAILER_PAGE).toContain('iframe_api');
-    expect(TRAILER_PAGE).toContain(`})(window, document, ${HIDE_BEFORE_END_S}, ${SOUND_FALLBACK_MS});`);
+    expect(TRAILER_PAGE).toContain(`})(window, document, ${HIDE_BEFORE_END_S}, ${SOUND_FALLBACK_MS}, 0);`);
+    expect(trailerPage(4400)).toContain(`${SOUND_FALLBACK_MS}, 4400);`);
   });
 });

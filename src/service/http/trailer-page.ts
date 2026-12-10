@@ -21,7 +21,9 @@ export const SOUND_FALLBACK_MS = 2000;
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- the browser and YouTube's API, as the page sees them */
 /** The page's script: embeds the trailer, reports its state to the screens, takes their commands. */
-export function runTrailerPage(win: any, doc: any, hideBeforeEndS: number, soundFallbackMs: number): void {
+/** `quietMs`: a video is silent until this long after it plays (0: sound at once). Where the screens show a
+ * trailer only once YouTube's controls are gone (the desktop app), its sound comes with its picture. */
+export function runTrailerPage(win: any, doc: any, hideBeforeEndS: number, soundFallbackMs: number, quietMs = 0): void {
   const query = new URLSearchParams(win.location.search);
   const id = query.get('v') || '';
   const full = query.get('mode') === 'full';
@@ -36,6 +38,18 @@ export function runTrailerPage(win: any, doc: any, hideBeforeEndS: number, sound
   /** Muted here, for want of sound: the next video tries with sound again. */
   let mutedHere = false;
   let fallback: unknown;
+  let quiet: unknown;
+  /** Silent from now (a video is about to start, or has just started playing). */
+  const hush = () => {
+    if (quietMs > 0) player.mute();
+  };
+  /** Playing: sound once the screens show it, unless it plays muted for want of sound. */
+  const soundLater = () => {
+    if (quietMs <= 0) return;
+    hush();
+    win.clearTimeout(quiet);
+    quiet = win.setTimeout(() => !mutedHere && player.unMute(), quietMs);
+  };
   // Autoplay with sound can be refused: rather a silent trailer than none. Only while still wanted: a
   // preview the viewer moved away from (paused) used to start again here, hidden and muted, and every
   // preview after it stayed silent (found 2026-11-28).
@@ -63,10 +77,14 @@ export function runTrailerPage(win: any, doc: any, hideBeforeEndS: number, sound
           // The kept player waits for its first video.
           if (kept) return post({ state: 'ready' });
           wanted = true;
+          hush();
           event.target.playVideo();
           orMuted();
         },
-        onStateChange: (event: any) => post({ state: event.data === 1 ? 'clean' : event.data === 0 ? 'ended' : 'hidden' }),
+        onStateChange: (event: any) => {
+          if (event.data === 1) soundLater();
+          post({ state: event.data === 1 ? 'clean' : event.data === 0 ? 'ended' : 'hidden' });
+        },
         onError: (event: any) => post({ state: 'error', code: event.data }),
       },
     });
@@ -92,6 +110,7 @@ export function runTrailerPage(win: any, doc: any, hideBeforeEndS: number, sound
         player.unMute();
         mutedHere = false;
       }
+      hush();
       player.loadVideoById(current);
       orMuted();
     }
@@ -113,9 +132,11 @@ export function runTrailerPage(win: any, doc: any, hideBeforeEndS: number, sound
 }
 /* eslint-enable @typescript-eslint/no-explicit-any */
 
-export const TRAILER_PAGE = `<!doctype html>
+export const trailerPage = (quietMs = 0): string => `<!doctype html>
 <html><head><meta charset="utf-8"><title>Trailer</title>
 <style>html,body{margin:0;width:100%;height:100%;background:#000;overflow:hidden}#player{position:absolute;left:0;top:0;width:100%;height:100%}</style>
 </head><body><div id="player"></div>
-<script>(${runTrailerPage.toString()})(window, document, ${HIDE_BEFORE_END_S}, ${SOUND_FALLBACK_MS});</script>
+<script>(${runTrailerPage.toString()})(window, document, ${HIDE_BEFORE_END_S}, ${SOUND_FALLBACK_MS}, ${quietMs});</script>
 </body></html>`;
+
+export const TRAILER_PAGE = trailerPage();

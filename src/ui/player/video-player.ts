@@ -1,6 +1,7 @@
 import { languageName } from '../../shared/languages';
 import type { AudioTrack } from '../../shared/play';
 import { CANVAS } from '../design/tokens';
+import { createRemuxPlayer, type Probe } from './remux-player';
 
 // One interface over the TV's two ways to play video: Samsung's AVPlay
 // (hardware decoding, MKV, 4K/HDR) and a plain <video> element as fallback.
@@ -89,6 +90,13 @@ const CODECS: Array<[RegExp, string]> = [
 ];
 const CHANNELS: Record<string, string> = { '1': 'Mono', '2': 'Stereo', '6': '5.1', '8': '7.1' };
 
+/** "English · Dolby Digital · 5.1": the `n`th audio track's name, from what the file says of it. */
+export function trackLabel(n: number, language: string, codecName: string, channelCount: number | string | undefined): string {
+  const codec = CODECS.find(([pattern]) => pattern.test(codecName))?.[1];
+  const channels = channelCount ? (CHANNELS[String(channelCount)] ?? `${channelCount} ch`) : undefined;
+  return [language ? languageName(language) : `Track ${n + 1}`, codec, channels].filter(Boolean).join(' · ');
+}
+
 function audioTracksOf(avplay: AvPlayApi, selected: number | undefined): AudioTrack[] {
   try {
     return (avplay.getTotalTrackInfo?.() ?? [])
@@ -96,10 +104,7 @@ function audioTracksOf(avplay: AvPlayApi, selected: number | undefined): AudioTr
       .map((t, n) => {
         const i = info(t.extra_info);
         const language = String(i.language ?? '');
-        const codec = CODECS.find(([pattern]) => pattern.test(String(i.fourCC ?? '')))?.[1];
-        const channels = i.channels ? (CHANNELS[String(i.channels)] ?? `${i.channels} ch`) : undefined;
-        const parts = [language ? languageName(language) : `Track ${n + 1}`, codec, channels].filter(Boolean);
-        return { index: t.index, label: parts.join(' · '), language, selected: t.index === selected };
+        return { index: t.index, label: trackLabel(n, language, String(i.fourCC ?? ''), i.channels), language, selected: t.index === selected };
       });
   } catch {
     return [];
@@ -216,7 +221,8 @@ export function placeAvPlayer(doc: Document): void {
 
 /** Samsung's player on the TV; a <video> element in a desktop browser during development. */
 /** `tv`: where Samsung's web APIs are, read when a film starts (the WebGL build's page reads them late). */
-export function choosePlayer(tv: { webapis?: { avplay?: AvPlayApi } | undefined }, doc: Document): VideoPlayer {
+/** `remux`: the desktop app's own converter (scripts/desktop/remux.mjs), where the page is told of one. */
+export function choosePlayer(tv: { webapis?: { avplay?: AvPlayApi } | undefined; bingeitRemux?: string }, doc: Document): VideoPlayer {
   const webapis = tv.webapis;
   if (webapis?.avplay) {
     placeAvPlayer(doc);
@@ -225,5 +231,5 @@ export function choosePlayer(tv: { webapis?: { avplay?: AvPlayApi } | undefined 
   const video = doc.createElement('video');
   video.className = 'fallback-video';
   doc.body.prepend(video);
-  return createHtmlVideoPlayer(video);
+  return tv.bingeitRemux ? createRemuxPlayer(video, tv.bingeitRemux, (url) => fetch(url).then((res) => res.json() as Promise<Probe>)) : createHtmlVideoPlayer(video);
 }

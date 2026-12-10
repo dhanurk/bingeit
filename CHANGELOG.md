@@ -6,6 +6,14 @@ What changed for a viewer, release by release. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **A desktop app** (`npm run desktop`, `npm run desktop:pack`): the screens in a window on a Mac, filling
+  a window of any shape and driven by mouse, trackpad or keyboard (a click chooses a title, the next opens
+  it; the wheel, right-click and a click on a film do what the remote's keys do). Every file plays: a
+  converter repackages it as it plays, and free copies from the Internet Archive play too. Trailers show
+  without YouTube's own title and buttons. See `docs/desktop.md`. An early version: Mac only, not signed.
+
 ## [0.1.0] - 2026-12-05
 
 The first public version: two apps from one codebase, running on a 2022 Samsung QN90B (Tizen 6.5).

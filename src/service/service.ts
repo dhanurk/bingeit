@@ -2,7 +2,7 @@ import http from 'http';
 import type { Engine } from './engine';
 import { handleEngineRoute } from './http/api';
 import { serveImage } from './http/images';
-import { TRAILER_PAGE } from './http/trailer-page';
+import { trailerPage } from './http/trailer-page';
 import { route, type RouteContext } from './routes';
 
 export interface ServiceOptions extends RouteContext {
@@ -33,7 +33,8 @@ async function respond(req: http.IncomingMessage, res: http.ServerResponse, cont
   const { pathname, searchParams } = new URL(String(req.url), 'http://loopback');
   if (pathname === '/trailer.html') {
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
-    res.end(TRAILER_PAGE);
+    // The desktop app shows a trailer late (once YouTube's controls are gone): its sound waits as long.
+    res.end(trailerPage(Number(process.env.BINGEIT_TRAILER_QUIET_MS) || 0));
     return;
   }
   if (pathname === '/img') {
