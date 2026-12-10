@@ -11,6 +11,22 @@ updates:
       # Pinned on purpose: the build changes lines of these (scripts/renderer-patches.mjs).
       - dependency-name: '@solidtv/renderer'
       - dependency-name: '@solidtv/solid'
+      # Major versions that need a deliberate migration (#10): ESM-only, asynchronous or Solid 2. One of them
+      # failing the install failed the whole group. Minor, patch and security updates still come.
+      - dependency-name: 'solid-js'
+        update-types: ['version-update:semver-major']
+      - dependency-name: '@solidjs/router'
+        update-types: ['version-update:semver-major']
+      - dependency-name: 'parse-torrent'
+        update-types: ['version-update:semver-major']
+      - dependency-name: 'bittorrent-protocol'
+        update-types: ['version-update:semver-major']
+      - dependency-name: 'bitfield'
+        update-types: ['version-update:semver-major']
+      - dependency-name: 'torrent-discovery'
+        update-types: ['version-update:semver-major']
+      - dependency-name: 'ut_metadata'
+        update-types: ['version-update:semver-major']
   - package-ecosystem: github-actions
     directory: /
     schedule:
