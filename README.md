@@ -7,6 +7,8 @@ A streaming app for Samsung Tizen TVs, and for a Mac. Browse films, series and a
 (or a mouse and keyboard) and play them on the device itself. Everything runs on the device: there is no
 server, no account and nothing to pay for.
 
+**Install:** [on a Samsung TV](#install-it-on-your-tv) · [on a Mac](#run-it-on-your-mac)
+
 ![BingeIt: Home, a title page, its trailer, choosing a version, a torrent starting and playing, skipping ahead, pausing and choosing subtitles](docs/media/flow.gif)
 
 <sub>The flow, from the desktop build at TV proportions (the screens are the same code as the TV's): Home, a title
@@ -21,11 +23,11 @@ owners.</sub>
 ## What it does
 
 - **Home, Movies, TV and Anime tabs** with Top 10 rows, trending and genre rows, and rows made from what
-  was watched, liked and listed on this TV. Nothing about you leaves the TV.
+  was watched, liked and listed on this device. Nothing about you leaves it.
 - **Filters** by genre, rating, decade, cast and crew; **search** with an on-screen keyboard built for
   the remote; **My List**.
 - **Title pages** with seasons and episodes, cast, and more like this.
-- **Playback on the TV's own player:** the engine starts several versions of a title at once and keeps the
+- **Playback on the device's own player** (the TV's, or the Mac's, with ffmpeg for files it cannot play): the engine starts several versions of a title at once and keeps the
   best one that plays without stalling. Audio tracks, subtitles, resume and Continue watching.
 - **A bounded footprint:** the cache cleans itself by age and size, memory and flash use are capped, and
   the app never needs root or changed firmware.
@@ -75,7 +77,8 @@ The app appears in the TV's app list and opens by itself after the install.
 
 ## Run it on your Mac
 
-You need [Node.js 26](https://nodejs.org/). No TV, Tizen Studio or certificate.
+You need [Node.js 26](https://nodejs.org/) and an Apple-silicon Mac (Intel, Windows and Linux are untried). No TV,
+Tizen Studio or certificate. There is no download yet: you build it from the source, which takes a few minutes.
 
 ```sh
 git clone https://github.com/dhanurk/bingeit.git
@@ -103,6 +106,7 @@ npm run local:gl       # the WebGL app in a desktop browser, at http://127.0.0.1
 npm run local          # the web-page app, the same way
 npm run dev:tv-gl      # a development build onto the TV
 npm run desktop        # the desktop app in a window
+npm run desktop:pack   # a Mac app, dist/desktop/mac-arm64/BingeIt.app
 ```
 
 A development build can be driven and read from the computer: `scripts/remote.sh down down ok` presses
@@ -118,6 +122,7 @@ keys, and the engine answers on the network with its log and status. A release b
 | `src/tv/`, `src/host/` | The screens of `tv-gl`: drawn by a worker (`src/tv/`), with a thin page that hosts it (`src/host/`). |
 | `src/playback/`, `src/shared/` | Choosing what to play; what the engine and the screens agree on. |
 | `scripts/` | Building, installing, releasing, and measuring on the TV (`scripts/tv-lab/`). |
+| `scripts/desktop/` | The desktop app's Electron shell and its ffmpeg converter. |
 | `docs/` | How it works and why. |
 
 ### Documents

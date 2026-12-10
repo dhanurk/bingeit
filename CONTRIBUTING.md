@@ -14,8 +14,8 @@ Thank you for looking. Bug reports, measurements from other TVs and pull request
 
 ## Setting up
 
-The README's [install steps](README.md#install-it-on-your-tv) cover the tools. You do not need a TV to
-work on most of the code:
+The README's install steps cover the tools: [for a TV](README.md#install-it-on-your-tv) (Tizen Studio) or
+[for a Mac](README.md#run-it-on-your-mac) (only Node.js). You do not need a TV to work on most of the code:
 
 ```sh
 npm install
