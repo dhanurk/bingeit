@@ -33,3 +33,6 @@ time; the changes are listed in that file.
 BingeIt holds no films, series or subtitles. At run time it asks public, third-party services for
 catalogue data, artwork, sources and subtitles (see the README). They are not part of this project and
 have their own terms.
+
+This product uses the TMDB API but is not endorsed or certified by TMDB. Film and series data, posters and
+backdrops come from TMDB.

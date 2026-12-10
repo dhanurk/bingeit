@@ -7,11 +7,12 @@ A streaming app for Samsung Tizen TVs, and for a Mac. Browse films, series and a
 (or a mouse and keyboard) and play them on the device itself. Everything runs on the device: there is no
 server, no account and nothing to pay for.
 
-![BingeIt: searching, a title page, its trailer, then playing a film, skipping ahead and choosing subtitles](docs/media/flow.gif)
+![BingeIt: Home, a title page, its trailer, choosing a version, a torrent starting and playing, skipping ahead, pausing and choosing subtitles](docs/media/flow.gif)
 
-<sub>The flow, from the desktop build at TV proportions: search, a title page, its trailer, then a
-public-domain film (*Night of the Living Dead*, 1968, from the Internet Archive) playing, skipped ahead, with
-the audio and subtitles panel.</sub>
+<sub>The flow, from the desktop build at TV proportions (the screens are the same code as the TV's): Home, a title
+page, its trailer, choosing a version, the film connecting to its sharers and playing, skipped ahead and
+paused, with the audio and subtitles panel. Waits are shortened. The posters, trailers and film belong to their
+owners.</sub>
 
 > **Status: early development (0.x).** All three apps have known issues and are being worked on. The TV apps
 > have been built and tested on one TV only, a 2022 Samsung QN90B (Tizen 6.5); other models are untested.
@@ -146,3 +147,5 @@ are responsible for how you use it.
 [PolyForm Noncommercial 1.0.0](LICENSE): you may use, change and share BingeIt for any noncommercial
 purpose. Commercial use is not allowed. The bundled fonts and the libraries have their own licences:
 [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md).
+
+This product uses the TMDB API but is not endorsed or certified by TMDB.
