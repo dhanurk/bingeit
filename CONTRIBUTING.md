@@ -22,6 +22,7 @@ npm install
 npm test             # unit tests with coverage
 npm run typecheck
 npm run local:gl     # the WebGL app in a desktop browser, at http://127.0.0.1:5180
+npm run desktop      # the desktop app, in a window
 ```
 
 ## How the code is written

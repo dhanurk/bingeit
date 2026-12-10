@@ -2,7 +2,7 @@
 
 ## One version for every app
 
-`package.json` holds the version. Every build of every app (`tv`, `tv-gl`) carries it: in the Tizen
+`package.json` holds the version. Every build of every app (`tv`, `tv-gl`, `desktop`) carries it: in the Tizen
 package (`config.xml`), and in the engine's answer to `/api/health`. A version therefore names one state
 of the code, whichever app it runs as.
 
@@ -44,6 +44,9 @@ version and date.
 `npm run release` signs the packages with your own certificate profile, so they install on TVs that
 accept it. Releases on GitHub carry the source and the notes; anyone can build the packages from the tag
 with the steps in the README.
+
+`npm run release` packages the two TV apps. The Mac app is built with `npm run desktop:pack` and is not part of
+the release script yet.
 
 ## Branches
 

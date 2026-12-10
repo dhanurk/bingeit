@@ -18,6 +18,8 @@ Where BingeIt is going. These are intentions, not promises: the order changes wi
   glide at one speed with every picture already there. Next in line: pictures of rows already seen stay
   available (keeping the downloaded files, releasing the furthest pictures first, a memory budget set from
   what the TV holds).
+- **The desktop app** (`docs/desktop.md`): a Mac app that fills any window and plays every file. Next in line:
+  faster skipping within a film, hover effects, Windows and Linux, signing the Mac app.
 - **Releases:** one version number for both apps, a changelog, tagged releases.
 
 ## Next
@@ -25,10 +27,10 @@ Where BingeIt is going. These are intentions, not promises: the order changes wi
 - **Our own player on Media Source Extensions,** with the TV's built-in player as the fallback: faster
   starts and seeks, and control over buffering.
 - **Changing quality while playing,** when the download will not keep up.
-- **A desktop app** for a laptop: mouse, keyboard, any window size.
 
 ## Later
 
+- Layouts made for narrow windows and touch, so one build can serve a phone too.
 - More TV models and Tizen versions tested.
 - Subtitles: more sources, styling, timing correction.
 
