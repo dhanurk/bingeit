@@ -2,10 +2,19 @@
 # Presses keys on the TV from the laptop, for a development build:
 #   scripts/remote.sh down down ok      (also: up left right back play pause ff rew stop)
 #   scripts/remote.sh mute              mutes the TV (see /api/log for the result)
+#   scripts/remote.sh search dune part two
+#                                       opens Search with these words; focus goes to the first title found
 #   APP=tv-gl scripts/remote.sh ...     the TV-GL app instead of the TV app (scripts/app.sh)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 source scripts/app.sh
+
+if [ "${1:-}" = search ]; then
+  shift
+  [ $# -gt 0 ] || { echo "what to search for: scripts/remote.sh search dune part two"; exit 1; }
+  curl -s -m 3 -X POST "http://$TV:$PORT/api/remote" --data-binary "search:$*"; echo
+  exit 0
+fi
 
 codes=()
 for key in "$@"; do

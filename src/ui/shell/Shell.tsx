@@ -1,4 +1,4 @@
-import { For, useContext, type JSX } from 'solid-js';
+import { For, createEffect, on, useContext, type JSX } from 'solid-js';
 import { KeysActive, useKeys } from '../remote/use-keys';
 import { OnScreen } from '../trailer/on-screen';
 import { Nav } from './Nav';
@@ -9,6 +9,8 @@ export interface ShellProps {
   content(tab: TabId, onUp: () => void): JSX.Element;
   initial?: TabId;
   now?: (() => Date) | undefined;
+  /** A tab to go to now, numbered so the same tab asked twice is gone to twice (a laptop's search). */
+  open?: (() => { id: TabId; n: number } | undefined) | undefined;
 }
 
 /**
@@ -22,6 +24,7 @@ export function Shell(props: ShellProps) {
   const shown = useContext(OnScreen);
   const state = createShellState(props.initial);
   const { tab, zone } = state;
+  createEffect(on(() => props.open?.(), (asked) => asked && state.open(asked.id)));
 
   function NavKeys() {
     useKeys(state.key);

@@ -52,6 +52,11 @@ export function createShellState(initial: TabId = 'home') {
     makeAhead: make,
     /** Focus moves to the bar: Up from the top of a tab's content, or Back there. */
     toBar: (): void => void setZone('nav'),
+    /** Goes to a tab, focus in its content: a search typed on a laptop opens Search. */
+    open(id: TabId): void {
+      go(id);
+      setZone('content');
+    },
   };
 }
 

@@ -2,14 +2,18 @@
 import type http from 'http';
 import { pipeline } from 'stream';
 import type { Engine } from '../engine';
+import { DEV_SEARCH, DEV_SEARCH_MAX } from '../../shared/dev-search';
 import { parseRange } from './range';
 
 const MAX_BODY = 65536;
 /** What the screens reported, newest last: lets a developer see the TV's player from a laptop. */
 const LOG_LIMIT = 200;
 const uiLog: Array<{ at: number; message: string }> = [];
-/** Development builds only: key presses sent from a laptop, each with when it came (ms since 1970). */
-const remoteKeys: Array<{ code: number; at: number }> = [];
+/**
+ * Development builds only: key presses sent from a laptop, each with when it came (ms since 1970); a search typed
+ * there is one more, DEV_SEARCH, with its words.
+ */
+const remoteKeys: Array<{ code: number; at: number; text?: string }> = [];
 /** The screens' request for keys, held until a key comes so it reaches them at once (not on a poll). */
 let waiter: { res: http.ServerResponse; timer: ReturnType<typeof setTimeout> } | undefined;
 /** How long a request for keys is held when none are waiting; the screens ask again straight away. */
@@ -140,8 +144,15 @@ async function log(req: http.IncomingMessage, res: http.ServerResponse): Promise
 
 async function pressKeys(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
   const text = await readBody(req);
-  const codes = text === undefined ? [] : text.split(',').map(Number).filter((n) => Number.isInteger(n) && n > 0);
   const at = Date.now();
+  // "search:<words>": words for the Search tab (scripts/remote.sh search "…"), not keys.
+  if (text?.startsWith('search:')) {
+    const words = text.slice('search:'.length).trim().slice(0, DEV_SEARCH_MAX);
+    if (words) remoteKeys.push({ code: DEV_SEARCH, at, text: words });
+    if (waiter && remoteKeys.length > 0) answerWaiter();
+    return send(res, 200, { queued: words ? 1 : 0 });
+  }
+  const codes = text === undefined ? [] : text.split(',').map(Number).filter((n) => Number.isInteger(n) && n > 0);
   remoteKeys.push(...codes.map((code) => ({ code, at })));
   if (waiter && remoteKeys.length > 0) answerWaiter();
   send(res, 200, { queued: codes.length });

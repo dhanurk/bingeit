@@ -1,4 +1,4 @@
-import { For, Match, Show, Switch, createEffect, createResource, createSignal, onCleanup, type JSX } from 'solid-js';
+import { For, Match, Show, Switch, createEffect, createResource, createSignal, on, onCleanup, type JSX } from 'solid-js';
 import type { Catalog, Episode, Kind, Playable, TitleCard, TitleDetail } from '../shared/catalog/catalog';
 import type { Health } from '../shared/protocol';
 import { subtitleMenu } from '../shared/subtitles/load';
@@ -17,6 +17,7 @@ import type { PlayRequest } from './title/play';
 import { TitlePage } from './title/TitlePage';
 import { TrailerPage } from './title/TrailerPage';
 import { Search } from './screens/Search';
+import type { AskedSearch } from './screens/search-state';
 import { Starting } from './screens/Starting';
 import type { History, WatchEntry } from './history/history';
 import { episodeOf, progressOf } from './history/progress';
@@ -88,6 +89,8 @@ export interface AppProps {
    * again, the same, it was painted anew on the TV (a full screen of gradient and big type, in software: ~1 s
    * of two threads' time while the worker started; traced 2026-11-28). */
   bootSplash?: HTMLElement | undefined;
+  /** Development builds: words typed on a laptop (scripts/remote.sh search "…"): Search opens with them. */
+  askedSearch?: (() => AskedSearch | undefined) | undefined;
 }
 
 export function App(props: AppProps) {
@@ -148,6 +151,19 @@ export function App(props: AppProps) {
   const push = (entry: Entry) => setStack((s) => [...s, entry]);
   const pop = () => setStack((s) => s.slice(0, -1));
   const replaceTop = (entry: Entry) => setStack((s) => [...s.slice(0, -1), entry]);
+  // A search typed on a laptop: back to the tabs, where Search opens with it (Shell), unless a film is starting
+  // or playing, which it never interrupts (Search still gets the words, behind it).
+  createEffect(
+    on(
+      () => props.askedSearch?.(),
+      (asked) => {
+        if (!asked) return;
+        const top = stack()[stack().length - 1] as Entry;
+        if (top.kind === 'starting' || top.kind === 'playing') return props.engine.log(`dev: search "${asked.text}" waits behind the film`);
+        setStack([{ kind: 'shell' }]);
+      },
+    ),
+  );
   const [watching, setWatching] = createSignal(props.history.continueWatching());
   // My List and likes change from the title page; Home's personal rows follow.
   const [kept, setKept] = createSignal([...props.library.myList(), ...props.library.likes()]);
@@ -205,7 +221,7 @@ export function App(props: AppProps) {
 
   function tab(id: TabId, onUp: () => void): JSX.Element {
     const open = (card: TitleCard) => push({ kind: 'detail', card });
-    if (id === 'search') return <Search catalog={props.catalog} recent={recent} onSearched={(q) => props.library.addSearch(q)} onOpen={open} onUp={onUp} />;
+    if (id === 'search') return <Search catalog={props.catalog} recent={recent} onSearched={(q) => props.library.addSearch(q)} onOpen={open} onUp={onUp} asked={props.askedSearch} />;
     if (id === 'mylist') {
       const listed = () => kept().filter((c) => props.library.inList(c.id));
       const empty = (
@@ -359,7 +375,7 @@ export function App(props: AppProps) {
         // The WebGL build: the worker draws the tabs and their top bar on the canvas under the page, and keeps
         // which tab is selected (and remembers a search that led somewhere). The page draws nothing for them.
         if (props.surface) return <SurfaceScreen screen={{ kind: 'tabs' }} surface={props.surface} onOpen={(card) => push({ kind: 'detail', card })} onResume={resume} onReady={() => setHomeReady(true)} />;
-        return <Shell content={tab} now={props.now} />;
+        return <Shell content={tab} now={props.now} open={() => { const asked = props.askedSearch?.(); return asked && { id: 'search' as const, n: asked.n }; }} />;
       case 'detail':
         // The WebGL build: the worker draws the title's page; what it asks for is done here.
         if (props.surface) {

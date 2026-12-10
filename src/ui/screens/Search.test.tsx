@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Kind, TitleCard } from '../../shared/catalog/catalog';
 import { LAYOUT, u } from '../design/tokens';
 import { Search } from './Search';
+import type { AskedSearch } from './search-state';
 
 const UP = 38, DOWN = 40, LEFT = 37, RIGHT = 39, OK = 13, BACK = 10009;
 const press = (keyCode: number) => document.dispatchEvent(new KeyboardEvent('keydown', { keyCode, cancelable: true }));
@@ -21,12 +22,12 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-function mount(search = vi.fn((_q: string) => Promise.resolve<TitleCard[]>([])), recent: string[] = []) {
+function mount(search = vi.fn((_q: string) => Promise.resolve<TitleCard[]>([])), recent: string[] = [], asked?: () => AskedSearch | undefined) {
   const onOpen = vi.fn();
   const onUp = vi.fn();
   const onSearched = vi.fn();
   const [list] = createSignal(recent);
-  render(() => <Search catalog={{ search, list: vi.fn(lists) }} recent={list} onSearched={onSearched} onOpen={onOpen} onUp={onUp} />);
+  render(() => <Search catalog={{ search, list: vi.fn(lists) }} recent={list} onSearched={onSearched} onOpen={onOpen} onUp={onUp} asked={asked} />);
   return { search, onOpen, onUp, onSearched };
 }
 
@@ -41,6 +42,29 @@ describe('Search', () => {
     expect(document.querySelector('.kind-chip')?.textContent).toBe('SERIES');
     expect(document.querySelector('.ph')?.textContent).toBe('Films, series, anime, people');
     expect(document.querySelector('.cursor')).toBeTruthy();
+  });
+
+  it('types words asked from a laptop, searches, and puts focus on the first title for the remote', async () => {
+    const [asked, setAsked] = createSignal<AskedSearch | undefined>({ text: 'dune', n: 1 }); // asked as the tab opens
+    const { search, onOpen } = mount(vi.fn((q: string) => Promise.resolve(q === 'none' ? [] : [card(`${q}1`), card(`${q}2`)])), [], asked);
+    expect(query()).toBe('dune');
+    await vi.advanceTimersByTimeAsync(400);
+    expect(search).toHaveBeenCalledWith('dune');
+    expect(focusedResult()).toBe(0);
+    press(RIGHT);
+    press(OK);
+    expect(onOpen).toHaveBeenCalledWith(card('dune2'));
+    setAsked({ text: 'dune', n: 2 }); // the same words again, focus elsewhere: back to the first title at once
+    expect(focusedResult()).toBe(0);
+    setAsked({ text: 'none', n: 3 }); // nothing found: focus stays on the keyboard
+    await vi.advanceTimersByTimeAsync(400);
+    expect(focusedKey()).toBe('a');
+    setAsked({ text: 'none', n: 4 }); // and again: still nothing to go to
+    expect(focusedKey()).toBe('a');
+    setAsked({ text: 'blade', n: 4 }); // a search that is still on its way when the same words come again
+    setAsked({ text: 'blade', n: 5 });
+    await vi.advanceTimersByTimeAsync(400);
+    expect(focusedResult()).toBe(0);
   });
 
   it('types on six columns of keys and searches after a pause', async () => {

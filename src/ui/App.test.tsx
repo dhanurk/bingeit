@@ -1,10 +1,12 @@
 import { cleanup, render, screen } from '@solidjs/testing-library';
+import { createSignal } from 'solid-js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Catalog } from '../shared/catalog/catalog';
 import type { Health } from '../shared/protocol';
 import { STORE_KEY, createTrailerAvailability } from './trailer/availability';
 import type { SurfaceEvent } from '../shared/host-protocol';
 import { App, DEFAULT_BANDWIDTH_BPS, SPLASH_MAX_MS, SPLASH_MS, badgeTarget } from './App';
+import type { AskedSearch } from './screens/search-state';
 import { progressOf } from './history/progress';
 import { BACKDROP_TRAILER_REST_MS } from './title/title-state';
 import { PREVIEW_REST_MS } from './design/motion';
@@ -292,6 +294,32 @@ describe('App', () => {
     render(() => <App connect={() => Promise.reject(new Error('The BingeIt engine did not start'))} engine={engine()} catalog={catalog()} createPlayer={player} fetchText={fetchText} history={memory()} library={lib()} />);
     await start();
     expect(screen.getByRole('alert').textContent).toBe('The BingeIt engine did not start');
+  });
+
+  it('a search typed on a laptop goes back to the tabs and opens Search with it, but never interrupts a film', async () => {
+    const [asked, setAsked] = createSignal<AskedSearch | undefined>(undefined);
+    const e = engine();
+    const c = catalog();
+    c.search = vi.fn(() => Promise.resolve([card]));
+    render(() => <App connect={() => Promise.resolve(health)} engine={e} catalog={c} createPlayer={player} fetchText={fetchText} history={memory()} library={lib()} askedSearch={asked} />);
+    await start();
+    press(OK); // a title page is open
+    await tick();
+    setAsked({ text: 'dune', n: 1 });
+    await tick();
+    expect(visible()?.querySelector('[data-tab="search"]:not(.hidden) [data-testid="query"]')?.textContent).toBe('dune');
+    await vi.advanceTimersByTimeAsync(400);
+    expect(c.search).toHaveBeenCalledWith('dune');
+    press(OK); // the first title found, focused for the remote
+    await tick();
+    press(OK); // Play
+    await tick();
+    await tick();
+    expect(document.body.classList.contains('playing')).toBe(true);
+    setAsked({ text: 'blade runner', n: 2 });
+    await tick();
+    expect(e.log).toHaveBeenCalledWith('dev: search "blade runner" waits behind the film');
+    expect(document.body.classList.contains('playing')).toBe(true);
   });
 
   it('goes home → title → playing, and Back steps back through it, stopping the download', async () => {

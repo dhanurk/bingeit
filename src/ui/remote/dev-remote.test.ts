@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { DEV_SEARCH } from '../../shared/dev-search';
 import { DEV_MUTE, muteTv, startDevRemote } from './dev-remote';
 
 beforeEach(() => vi.useFakeTimers());
@@ -43,6 +44,28 @@ describe('startDevRemote commands', () => {
     expect(mute).toHaveBeenCalledTimes(1);
     expect(seen).toEqual([13]);
     stop();
+  });
+
+  it('passes a search typed on the laptop to the screens instead of pressing a key, and ignores one without a handler', async () => {
+    const get = vi
+      .fn()
+      .mockResolvedValueOnce(new Response(`[{"code":${DEV_SEARCH},"at":1,"text":"dune"},{"code":${DEV_SEARCH},"at":1}]`))
+      .mockImplementation(() => new Promise(() => {}));
+    const seen: number[] = [];
+    const target = new EventTarget();
+    target.addEventListener('keydown', (e) => seen.push((e as KeyboardEvent).keyCode));
+    const search = vi.fn();
+    const stop = startDevRemote(get, target, { mute: vi.fn(), search });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(search.mock.calls).toEqual([['dune'], ['']]);
+    expect(seen).toEqual([]);
+    stop();
+    const once = vi.fn().mockResolvedValueOnce(new Response(`[{"code":${DEV_SEARCH},"at":1,"text":"x"}]`)).mockImplementation(() => new Promise(() => {}));
+    const quiet = startDevRemote(once, target, { mute: vi.fn() }); // a screen with no search: nothing happens
+    await vi.advanceTimersByTimeAsync(0);
+    expect(once).toHaveBeenCalled();
+    expect(seen).toEqual([]);
+    quiet();
   });
 });
 

@@ -1,6 +1,7 @@
 // Development builds only: replays key presses sent from a laptop
 // (scripts/remote.sh), so the app can be driven and tested on the TV
 // without the physical remote.
+import { DEV_SEARCH } from '../../shared/dev-search';
 import { ENGINE } from '../service-client';
 
 /** After a failed request (the engine restarting), before asking again. */
@@ -11,6 +12,8 @@ export const DEV_MUTE = 900001;
 
 export interface DevCommands {
   mute(): void;
+  /** Words typed on the laptop for the Search tab (scripts/remote.sh search "…"). */
+  search?(text: string): void;
 }
 
 /** The part of Tizen's TV Audio Control API that muting needs (privilege tv.audio). */
@@ -46,9 +49,10 @@ export function startDevRemote(get: (url: string) => Promise<Response>, target: 
   async function poll(): Promise<void> {
     let wait = 0;
     try {
-      const keys = (await (await get(`${ENGINE}/api/remote`)).json()) as Array<{ code: number; at: number }>;
-      for (const { code, at } of keys) {
+      const keys = (await (await get(`${ENGINE}/api/remote`)).json()) as Array<{ code: number; at: number; text?: string }>;
+      for (const { code, at, text } of keys) {
         if (code === DEV_MUTE) commands.mute();
+        else if (code === DEV_SEARCH) commands.search?.(text ?? '');
         else {
           target.dispatchEvent(Object.assign(new KeyboardEvent('keydown', { keyCode: code, bubbles: true, cancelable: true }), { pressed: at }));
           // Each is a press of its own, released at once: the same key twice is not a key held (remote/keys.ts).

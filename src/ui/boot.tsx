@@ -1,5 +1,6 @@
 // Starts the screens, which run in the TV's web engine. With a `surface` (the WebGL build), the browse
 // tabs are drawn on the canvas under the page by a worker (docs/tv-rendering.md).
+import { createSignal } from 'solid-js';
 import { render } from 'solid-js/web';
 import { createCatalog } from '../shared/catalog/catalog';
 import { rememberLists } from '../shared/catalog/remember';
@@ -22,6 +23,7 @@ import { browserDeps, connect, engineClient, jsonFetcher, textFetcher, type Tize
 import './styles.css';
 
 import type { Surface } from '../host/host';
+import type { AskedSearch } from './screens/search-state';
 import type { Startup } from '../shared/startup';
 
 export function boot(surface?: Surface, startup?: Startup): void {
@@ -50,9 +52,18 @@ export function boot(surface?: Surface, startup?: Startup): void {
   // Trailers YouTube refuses on this TV, remembered so they are never offered again.
   const trailers = createTrailerAvailability(window.localStorage);
 
+  // Development builds: words typed on a laptop for the Search tab (scripts/remote.sh search "…").
+  const [askedSearch, setAskedSearch] = createSignal<AskedSearch | undefined>(undefined);
   // Development builds: key presses from a laptop (scripts/remote.sh), and muting the TV while it is tested.
   if (import.meta.env.BINGEIT_DEV) {
-    startDevRemote(deps.fetch, document, { mute: () => muteTv(tv.tizen?.tvaudiocontrol, engine.log) });
+    let asks = 0;
+    startDevRemote(deps.fetch, document, {
+      mute: () => muteTv(tv.tizen?.tvaudiocontrol, engine.log),
+      search: (text) => {
+        engine.log(`dev: search "${text}"`);
+        setAskedSearch({ text, n: ++asks });
+      },
+    });
     // How smooth each burst of keys is on the TV: one "perf:" line per burst in the engine's log. Not over the
     // WebGL screens, whose worker has its own probe: on the TV every frame this page asks for has its
     // compositor wait for the GPU (a glGetError that finishes all queued work, 5-20 ms), which held the
@@ -68,5 +79,5 @@ export function boot(surface?: Surface, startup?: Startup): void {
   const bootSplash = document.getElementById('boot-splash') ?? undefined;
   // Since when it has been on the screen (the page's first frame, noted by its loader).
   const bootFrame = (window as { bootFrame?: number }).bootFrame;
-  render(() => <App connect={start} engine={engine} catalog={catalog} createPlayer={createPlayer} fetchText={fetchText} history={history} library={library} trailers={trailers} surface={surface} startup={import.meta.env.BINGEIT_DEV ? startup : undefined} splashShownMs={bootFrame === undefined ? 0 : performance.now() - bootFrame} bootSplash={bootSplash} />, document.getElementById('root') as HTMLElement);
+  render(() => <App connect={start} engine={engine} catalog={catalog} createPlayer={createPlayer} fetchText={fetchText} history={history} library={library} trailers={trailers} surface={surface} startup={import.meta.env.BINGEIT_DEV ? startup : undefined} splashShownMs={bootFrame === undefined ? 0 : performance.now() - bootFrame} bootSplash={bootSplash} askedSearch={askedSearch} />, document.getElementById('root') as HTMLElement);
 }

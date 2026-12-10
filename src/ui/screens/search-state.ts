@@ -1,7 +1,7 @@
 // The Search tab, apart from how it is drawn: what is typed, the search it starts after a pause, what the
 // right side shows, where focus is and what each key does. Shared by the DOM screen (Search.tsx) and the
 // WebGL one (src/tv/search/Search.tsx).
-import { createSignal, onCleanup, onMount } from 'solid-js';
+import { createEffect, createSignal, on, onCleanup, onMount } from 'solid-js';
 import type { Catalog, TitleCard } from '../../shared/catalog/catalog';
 import type { Action } from '../remote/keys';
 
@@ -19,7 +19,16 @@ export const PLACEHOLDER = 'Films, series, anime, people';
 export const SEARCH_FAILED = 'Search is not available right now. Check the TV\'s connection and try again.';
 export const nothingFound = (typed: string): string => `Nothing found for “${typed}”. Try fewer letters, or a person's name.`;
 
+/** Words to search for that come from elsewhere (a laptop: scripts/remote.sh search), numbered so the same words
+ * asked twice count twice. */
+export interface AskedSearch {
+  text: string;
+  n: number;
+}
+
 export interface SearchStateProps {
+  /** Words typed elsewhere: typed in here, and once found, focus goes to the first title. */
+  asked?: (() => AskedSearch | undefined) | undefined;
   catalog: Pick<Catalog, 'search' | 'list'>;
   /** Searches made before, newest first (kept on the TV). */
   recent(): string[];
@@ -46,6 +55,8 @@ export function createSearchState(props: SearchStateProps) {
   const [resultAt, setResultAt] = createSignal(0);
   let timer: ReturnType<typeof setTimeout> | undefined;
   let latest = 0;
+  /** Words asked from elsewhere: once their titles come, focus goes to the first, for the remote to pick. */
+  let toResults = false;
 
   const typed = () => query().trim();
   const pane = (): SearchPane => {
@@ -73,6 +84,11 @@ export function createSearchState(props: SearchStateProps) {
         if (mine !== latest) return;
         setResults(found);
         setSearch('done');
+        if (toResults && found.length > 0) {
+          setZone('results');
+          setResultAt(0);
+        }
+        toResults = false;
         settle();
       },
       () => {
@@ -100,6 +116,26 @@ export function createSearchState(props: SearchStateProps) {
     setSearch('searching');
     timer = setTimeout(() => run(text), DEBOUNCE_MS);
   }
+
+  createEffect(
+    on(
+      () => props.asked?.(),
+      (asked) => {
+        if (!asked) return;
+        setZone('keys');
+        toResults = true;
+        type(asked.text);
+        // The same words as the search already made: its titles are here now.
+        if (search() === 'done') {
+          toResults = false;
+          if (results().length > 0) {
+            setZone('results');
+            setResultAt(0);
+          }
+        }
+      },
+    ),
+  );
 
   function press(k: string): void {
     if (k === 'Clear') type('');

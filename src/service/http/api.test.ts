@@ -8,6 +8,7 @@ import { createEngine, type Engine } from '../engine';
 import { createHashPool, type HashPool } from '../hashing/hash-pool';
 import { createService, type Service } from '../service';
 import { makeTorrent, randomData, Seeder } from '../torrent/testing/seeder';
+import { DEV_SEARCH } from '../../shared/dev-search';
 
 const PIECE = 32768;
 let pool: HashPool;
@@ -157,6 +158,22 @@ describe('engine API', () => {
     expect(JSON.parse((await replaced).body.toString())).toEqual([]);
     expect(JSON.parse((await newer).body.toString())).toEqual([]);
     expect(json(await call('POST', '/api/remote', 'x'.repeat(70000)))).toEqual({ queued: 0 });
+  });
+
+  it('passes a search typed on a laptop to the screens, with its words, among the keys', async () => {
+    expect(json(await call('POST', '/api/remote', 'search:  Dune Part Two  '))).toEqual({ queued: 1 });
+    expect(json(await call('POST', '/api/remote', 'search:   '))).toEqual({ queued: 0 }); // no words: nothing
+    expect(json(await call('POST', '/api/remote', `search:${'a'.repeat(300)}`))).toEqual({ queued: 1 });
+    const keys = JSON.parse((await call('GET', '/api/remote')).body.toString()) as Array<{ code: number; text?: string }>;
+    expect(keys.map((k) => [k.code, k.text?.length === 100 ? 'a x 100' : k.text])).toEqual([
+      [DEV_SEARCH, 'Dune Part Two'],
+      [DEV_SEARCH, 'a x 100'],
+    ]);
+    // A screen waiting for keys hears of it at once.
+    const held = call('GET', '/api/remote');
+    await new Promise((r) => setTimeout(r, 20));
+    await call('POST', '/api/remote', 'search:blade runner');
+    expect(JSON.parse((await held).body.toString())).toMatchObject([{ code: DEV_SEARCH, text: 'blade runner' }]);
   });
 
   it('keeps the last messages the screens report', async () => {

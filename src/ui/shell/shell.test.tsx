@@ -1,5 +1,5 @@
 import { cleanup, render, screen } from '@solidjs/testing-library';
-import { createEffect, createRoot } from 'solid-js';
+import { createEffect, createRoot, createSignal } from 'solid-js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useKeys } from '../remote/use-keys';
 import { Clock } from './Clock';
@@ -57,6 +57,21 @@ describe('Shell', () => {
     press(OK);
     expect(heard).toEqual(['anime:select']);
     expect(document.querySelector('[data-tab="home"]')?.classList.contains('hidden')).toBe(true); // kept, hidden
+  });
+
+  it('goes to the tab it is asked to, focus in its content, each time it is asked (a laptop\'s search)', () => {
+    const [open, setOpen] = createSignal<{ id: 'search'; n: number } | undefined>(undefined);
+    render(() => <Shell content={(id, onUp) => <Content id={id} onUp={onUp} />} open={open} />);
+    press(UP); // focus in the tabs
+    setOpen({ id: 'search', n: 1 });
+    expect(activeTab()).toBe('Search');
+    expect(focusedTab()).toBeUndefined();
+    press(RIGHT);
+    expect(heard).toEqual(['search:right']);
+    press(BACK);
+    press(RIGHT); // to Home
+    setOpen({ id: 'search', n: 2 }); // the same tab asked again
+    expect(activeTab()).toBe('Search');
   });
 
   it('goes Home with Back from another tab, and OK in the tabs enters the content', () => {
