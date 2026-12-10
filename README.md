@@ -89,8 +89,8 @@ through rows; right-click goes back) or with the keyboard (arrows, Enter, Esc, S
 play are converted as they play, with ffmpeg, which comes with the app.
 
 Known limits: the app is not signed, so macOS asks you to right-click it and choose Open the first time;
-skipping within a film takes a few seconds, as it is converted again from the new place; sound is converted
-to stereo; there are no hover effects yet.
+sound is converted to stereo; there are no hover effects yet. Other known problems are listed as
+[issues](https://github.com/dhanurk/bingeit/issues).
 
 ## Development
 

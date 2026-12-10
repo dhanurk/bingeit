@@ -56,4 +56,4 @@ debugging port.
 ## What is not done
 
 Windows and Linux builds; signing and notarising the Mac app; hover effects; surround sound; faster skipping
-within a film; layouts made for narrow windows and touch (a phone).
+within a film ([#7](https://github.com/dhanurk/bingeit/issues/7)); layouts made for narrow windows and touch (a phone).
